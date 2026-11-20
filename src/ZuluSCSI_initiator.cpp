@@ -117,11 +117,18 @@ static struct {
     // Negotiated bus width for targets
     int targetBusWidth[S2S_MAX_TARGETS];
 
+    // Highest synchronous transfer rate to negotiate in MB/s, 0 for asynchronous only
+    int max_sync_speed;
+
     FsFile target_file;
+    uint32_t last_flush_time; // millis() when target_file was last flushed
 } g_initiator_state;
 
 extern SdFs SD;
 static bool g_pause = false;
+
+// Time spent reading from the SCSI bus in the last scsiInitiatorReadDataToFile(), in microseconds
+static uint32_t g_initiator_transfer_scsi_us;
 
 // Initialization of initiator mode
 void scsiInitiatorInit()
@@ -142,6 +149,7 @@ void scsiInitiatorInit()
     g_initiator_state.use_read10 = ini_getbool("SCSI", "InitiatorUseRead10", false, CONFIGFILE);
     g_initiator_state.use_identify = ini_getbool("SCSI", "InitiatorIdentify", true, CONFIGFILE);
     g_initiator_state.use_vhd_format = ini_getbool("SCSI", "InitiatorVHD", false, CONFIGFILE);
+    g_initiator_state.max_sync_speed = ini_getl("SCSI", "InitiatorMaxSyncSpeed", 10, CONFIGFILE);
 
     // treat initiator id as already imaged drive so it gets skipped
     g_initiator_state.drives_imaged = 1 << g_initiator_state.initiator_id;
@@ -358,6 +366,13 @@ void scsiInitiatorMainLoop()
             }
 #endif
 
+            if (startstopok)
+            {
+                // Must be done after bus width negotiation, because a WDTR
+                // message exchange resets the target to asynchronous mode.
+                scsiInitiatorNegotiateSync(g_initiator_state.target_id);
+            }
+
             bool readcapok = startstopok &&
                 scsiInitiatorReadCapacity(g_initiator_state.target_id,
                                           &g_initiator_state.sectorcount,
@@ -444,12 +459,30 @@ void scsiInitiatorMainLoop()
                     // READ6 command can transfer up to 256 sectors
                     g_initiator_state.max_sector_per_transfer = 256;
                 }
-
-                // Limit sectors per transfer based on buffer size
-                uint32_t max_by_buffer = sizeof(scsiDev.data) / g_initiator_state.sectorsize;
-                if (max_by_buffer < g_initiator_state.max_sector_per_transfer)
+                else if (readcapok && g_initiator_state.sectorsize > 0)
                 {
-                    g_initiator_state.max_sector_per_transfer = max_by_buffer;
+                    // Each command has a fixed cost (selection, command, the drive starting
+                    // the transfer, finishing the SD card writes), so transfer up to 1 MiB
+                    // per READ10 command.
+                    uint32_t max_sectors = (1024 * 1024) / g_initiator_state.sectorsize;
+                    if (max_sectors > 0xFFFF) max_sectors = 0xFFFF;
+                    if (max_sectors < 1) max_sectors = 1;
+                    g_initiator_state.max_sector_per_transfer = max_sectors;
+                }
+
+                // Transfers larger than the buffer are streamed through it as a ring buffer,
+                // which keeps the SCSI bus and the SD card busy at the same time for most of
+                // the transfer. That needs the buffer to hold a whole number of sectors, so
+                // that no sector gets split at the buffer edge. Otherwise limit the transfer
+                // to what fits in the buffer.
+                uint32_t sectorsize = g_initiator_state.sectorsize;
+                if (sectorsize > 0 && sizeof(scsiDev.data) % sectorsize != 0)
+                {
+                    uint32_t max_by_buffer = sizeof(scsiDev.data) / sectorsize;
+                    if (max_by_buffer < g_initiator_state.max_sector_per_transfer)
+                    {
+                        g_initiator_state.max_sector_per_transfer = max_by_buffer;
+                    }
                 }
 
 
@@ -623,6 +656,7 @@ void scsiInitiatorMainLoop()
                 UIInitiatorTargetFilename(g_initiator_state.target_id, filename);
 
                 logmsg("Starting to copy drive data to ", filename);
+                g_initiator_state.last_flush_time = millis();
                 g_initiator_state.imaging = true;
             }
         }
@@ -741,12 +775,26 @@ void scsiInitiatorMainLoop()
         {
             g_initiator_state.retrycount = 0;
             g_initiator_state.sectors_done += numtoread;
-            g_initiator_state.target_file.flush();
 
-            int speed_kbps = numtoread * g_initiator_state.sectorsize / (millis() - time_start);
+            // Flushing updates the directory entry, which is a small write elsewhere on the
+            // SD card. It interrupts the sequential image writes, so don't do it for every
+            // transfer. Close at the end of imaging writes the final state.
+            if ((uint32_t)(millis() - g_initiator_state.last_flush_time) >= 1000)
+            {
+                g_initiator_state.target_file.flush();
+                g_initiator_state.last_flush_time = millis();
+            }
+
+            // Total speed, and the speed of the SCSI side alone. If they are close,
+            // the drive or the SCSI bus limits the speed, otherwise the SD card does.
+            uint32_t bytes = numtoread * g_initiator_state.sectorsize;
+            uint32_t elapsed_ms = millis() - time_start;
+            int speed_kbps = bytes / (elapsed_ms > 0 ? elapsed_ms : 1);
+            uint32_t scsi_us = g_initiator_transfer_scsi_us;
+            int scsi_kbps = (int)((uint64_t)bytes * 1000 / (scsi_us > 0 ? scsi_us : 1));
             logmsg("SCSI read succeeded, sectors done: ",
                   (int)g_initiator_state.sectors_done, " / ", (int)g_initiator_state.sectorcount,
-                  " speed ", speed_kbps, " kB/s - ", 
+                  " speed ", speed_kbps, " kB/s (SCSI ", scsi_kbps, " kB/s) - ",
                   (int)(100 * (int64_t)g_initiator_state.sectors_done / g_initiator_state.sectorcount), "%");
 
             UIInitiatorProgress(g_initiator_state.target_id, millis() - time_start, g_initiator_state.sectors_done, numtoread);
@@ -935,16 +983,20 @@ int scsiInitiatorMessage(int target_id,
         }
         else if (phase == MESSAGE_OUT)
         {
-            if (msgOutSent < msgOutLen)
+            if (msgOutSent + 1 >= msgOutLen)
             {
-                scsiHostWrite(&msgOut[msgOutSent++], 1);
-                if (msgOutSent >= msgOutLen)
-                {
-                    // End of MESSAGE_OUT phase
-                    // Note that target may switch to MESSAGE_IN earlier than this
-                    scsiHostPhySetATN(false);
-                }
+                // ATN must be negated at least two deskew delays before ACK is asserted
+                // on the last byte of extended messages such as SDTR and WDTR, otherwise
+                // the target goes to BUS FREE (SCSI-2 6.2.1). REQ is asserted here.
+                scsiHostPhySetATN(false);
+                delayMicroseconds(1);
             }
+
+            // If the target asks for more than we have, send NO OPERATION.
+            // Note that target may switch to MESSAGE_IN earlier than the end of our messages.
+            uint8_t msg = (msgOutSent < msgOutLen) ? msgOut[msgOutSent] : MSG_NO_OPERATION;
+            msgOutSent++;
+            scsiHostWrite(&msg, 1);
         }
         else if (phase == COMMAND)
         {
@@ -1163,6 +1215,7 @@ bool scsiInitiatorResetBusConfig(int target_id)
     };
 
     g_initiator_state.targetBusWidth[target_id] = 0;
+    scsiHostPhySetSyncAgreement(target_id, 0, 0);
 
     int status = scsiInitiatorMessage(target_id, msgOut, sizeof(msgOut), nullptr, 0, nullptr);
     return status == 0;
@@ -1182,6 +1235,9 @@ bool scsiInitiatorSetBusWidth(int target_id, int busWidth)
 
     uint8_t msgIn[16] = {0};
     size_t msgInLen = 0;
+
+    // A target that accepts WDTR resets its synchronous agreement (SCSI-2 6.6.23)
+    scsiHostPhySetSyncAgreement(target_id, 0, 0);
 
     dbgmsg("---- Negotiating bus width = ", (uint8_t)busWidth);
     int status = scsiInitiatorMessage(target_id, msgOut, sizeof(msgOut), msgIn, sizeof(msgIn), &msgInLen);
@@ -1249,6 +1305,170 @@ bool scsiInitiatorSetBusWidth(int target_id, int busWidth)
 }
 #endif
 
+// Transfer period in ns from the SDTR transfer period factor.
+// Factor 12 is defined as 50 ns by Fast-20, others are factor * 4 ns.
+static int scsiInitiatorSyncPeriodNs(int syncPeriod)
+{
+    return (syncPeriod == 12) ? 50 : syncPeriod * 4;
+}
+
+// Exchange SYNCHRONOUS DATA TRANSFER REQUEST messages with target (SCSI-2 6.6.21).
+// Returns true if the target agreed to synchronous transfers, and the agreed
+// transfer period factor and REQ/ACK offset that both sides must respect.
+static bool scsiInitiatorExchangeSDTR(int target_id, int syncPeriod, int syncOffset,
+                                      int *agreedPeriod, int *agreedOffset)
+{
+    uint8_t msgOut[] = {0x80, // Identify
+        0x01, 0x03, 0x01, (uint8_t)syncPeriod, (uint8_t)syncOffset // SDTR
+    };
+
+    uint8_t msgIn[16] = {0};
+    size_t msgInLen = 0;
+
+    *agreedPeriod = 0;
+    *agreedOffset = 0;
+
+    int status = scsiInitiatorMessage(target_id, msgOut, sizeof(msgOut), msgIn, sizeof(msgIn), &msgInLen);
+    if (status != 0)
+    {
+        logmsg("-- SDTR message exchange failed with status ", status);
+        return false;
+    }
+
+    // Parse response messages
+    int respPeriod = -1;
+    int respOffset = -1;
+    bool rejected = false;
+    size_t parsed = 0;
+    while (parsed < msgInLen)
+    {
+        uint8_t msgByte = msgIn[parsed++];
+        if (msgByte == 0x01)
+        {
+            // Extended message
+            if (parsed >= msgInLen) break;
+            uint8_t extLen = msgIn[parsed++];
+            if (parsed + extLen > msgInLen) break;
+            const uint8_t *extMsg = &msgIn[parsed];
+            parsed += extLen;
+
+            if (extLen == 3 && extMsg[0] == 0x01)
+            {
+                respPeriod = extMsg[1];
+                respOffset = extMsg[2];
+                dbgmsg("-- Target SDTR response: period ", respPeriod, ", offset ", respOffset);
+            }
+        }
+        else if (msgByte == 0x07)
+        {
+            // MESSAGE REJECT
+            rejected = true;
+        }
+        else if ((msgByte & 0xF0) == 0x20)
+        {
+            // Two-byte message, ignore
+            parsed++;
+        }
+    }
+
+    if (rejected)
+    {
+        logmsg("-- Target rejected synchronous transfer request");
+        return false;
+    }
+    else if (respPeriod < 0)
+    {
+        logmsg("-- Target did not respond to synchronous transfer request");
+        return false;
+    }
+    else if (respOffset == 0 || respPeriod == 0)
+    {
+        logmsg("-- Target requested asynchronous transfers");
+        return false;
+    }
+
+    // Each device transmits with a period equal or greater and an offset equal or
+    // less than what the other one requested. The target should only ever increase
+    // the period and decrease the offset in its response, but don't rely on it.
+    *agreedPeriod = (respPeriod > syncPeriod) ? respPeriod : syncPeriod;
+    *agreedOffset = (respOffset < syncOffset) ? respOffset : syncOffset;
+    return true;
+}
+
+// Return target to asynchronous transfers
+static void scsiInitiatorResetSync(int target_id)
+{
+    uint8_t msgOut[] = {0x80, // Identify
+        0x01, 0x03, 0x01, 0x00, 0x00 // SDTR with offset 0
+    };
+
+    scsiHostPhySetSyncAgreement(target_id, 0, 0);
+    scsiInitiatorMessage(target_id, msgOut, sizeof(msgOut), nullptr, 0, nullptr);
+}
+
+bool scsiInitiatorNegotiateSync(int target_id)
+{
+    int maxSpeed = g_initiator_state.max_sync_speed;
+    int maxOffset = scsiHostPhyMaxSyncOffset();
+
+    if (maxSpeed < 5 || maxOffset <= 0)
+    {
+        dbgmsg("-- Synchronous transfers disabled, using asynchronous transfers");
+        return false;
+    }
+
+    // Check if target supports synchronous transfers, and get reference data for
+    // testing them. This uses whatever agreement is currently in effect, which is
+    // asynchronous unless this target was already negotiated since the last bus reset.
+    uint8_t inquiryRef[36];
+    if (!scsiInquiry(target_id, inquiryRef))
+    {
+        dbgmsg("-- INQUIRY failed, not negotiating synchronous transfers");
+        return false;
+    }
+
+    if (!(inquiryRef[7] & 0x10))
+    {
+        logmsg("-- Target does not report synchronous transfer support, using asynchronous transfers");
+        return false;
+    }
+
+    // Transfer period factor: 50 = 200 ns (5 MT/s), 25 = 100 ns (10 MT/s), 12 = 50 ns (20 MT/s)
+    int syncPeriod = 50;
+    if (maxSpeed >= 20)
+        syncPeriod = 12;
+    else if (maxSpeed >= 10)
+        syncPeriod = 25;
+
+    dbgmsg("---- Negotiating synchronous transfers, period ", scsiInitiatorSyncPeriodNs(syncPeriod),
+           " ns, REQ/ACK offset ", maxOffset);
+
+    int agreedPeriod, agreedOffset;
+    if (!scsiInitiatorExchangeSDTR(target_id, syncPeriod, maxOffset, &agreedPeriod, &agreedOffset))
+    {
+        logmsg("-- Using asynchronous transfers");
+        return false;
+    }
+
+    scsiHostPhySetSyncAgreement(target_id, agreedPeriod, agreedOffset);
+
+    // Test that data comes through correctly in synchronous mode
+    uint8_t inquirySync[36];
+    if (!scsiInquiry(target_id, inquirySync) ||
+        memcmp(inquiryRef, inquirySync, sizeof(inquirySync)) != 0)
+    {
+        logmsg("-- Synchronous transfer test failed, reverting to asynchronous transfers");
+        scsiInitiatorResetSync(target_id);
+        return false;
+    }
+
+    int periodNs = scsiInitiatorSyncPeriodNs(agreedPeriod);
+    int busBytes = 1 << g_initiator_state.targetBusWidth[target_id];
+    logmsg("-- Negotiated synchronous transfers: period ", periodNs, " ns, REQ/ACK offset ", agreedOffset,
+           ", up to ", (busBytes * 1000 + periodNs / 2) / periodNs, " MB/s");
+    return true;
+}
+
 // This uses callbacks to run SD and SCSI transfers in parallel
 static struct {
     uint32_t bytes_sd; // Number of bytes that have been transferred on SD card side
@@ -1274,8 +1494,12 @@ static void initiatorReadSDCallback(uint32_t bytes_complete)
         // end of SCSI transfer and the SD write completing.
         uint32_t limit = g_initiator_transfer.bytes_scsi / 8;
         uint32_t bytesPerSector = g_initiator_transfer.bytes_per_sector;
+        uint32_t bufsize = sizeof(scsiDev.data);
         if (limit < PLATFORM_OPTIMAL_MIN_SD_WRITE_SIZE) limit = PLATFORM_OPTIMAL_MIN_SD_WRITE_SIZE;
         if (limit > PLATFORM_OPTIMAL_MAX_SD_WRITE_SIZE) limit = PLATFORM_OPTIMAL_MAX_SD_WRITE_SIZE;
+        // Read at most half the buffer at a time, so that the SD card can write
+        // one half while the SCSI bus fills the other.
+        if (limit > bufsize / 2) limit = bufsize / 2;
         if (limit > len) limit = PLATFORM_OPTIMAL_LAST_SD_WRITE_SIZE;
         if (limit < bytesPerSector) limit = bytesPerSector;
 
@@ -1285,7 +1509,6 @@ static void initiatorReadSDCallback(uint32_t bytes_complete)
         }
 
         // Split read so that it doesn't wrap around buffer edge
-        uint32_t bufsize = sizeof(scsiDev.data);
         uint32_t start = (g_initiator_transfer.bytes_scsi_done % bufsize);
         if (start + len > bufsize)
             len = bufsize - start;
@@ -1314,7 +1537,9 @@ static void initiatorReadSDCallback(uint32_t bytes_complete)
 
         // dbgmsg("SCSI read ", (int)start, " + ", (int)len, ", sd ready cnt ", (int)sd_ready_cnt, " ", (int)bytes_complete, ", scsi done ", (int)g_initiator_transfer.bytes_scsi_done);
         scsiHostSetBusWidth(g_initiator_state.targetBusWidth[g_initiator_state.target_id]);
+        uint32_t read_start = micros();
         uint32_t rxcount = scsiHostRead(&scsiDev.data[start], len);
+        g_initiator_transfer_scsi_us += micros() - read_start;
         scsiHostSetBusWidth(0);
         if (rxcount != len)
         {
@@ -1432,6 +1657,7 @@ bool scsiInitiatorReadDataToFile(int target_id, uint32_t start_sector, uint32_t 
     g_initiator_transfer.bytes_sd_scheduled = 0;
     g_initiator_transfer.bytes_scsi_done = 0;
     g_initiator_transfer.all_ok = true;
+    g_initiator_transfer_scsi_us = 0;
 
     while (true)
     {

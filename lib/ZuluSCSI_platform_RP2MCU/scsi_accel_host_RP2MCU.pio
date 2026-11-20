@@ -1,4 +1,4 @@
-; ZuluSCSI™ - Copyright (c) 2022-2025 Rabbit Hole Computing™
+; ZuluSCSI™ - Copyright (c) 2022-2026 Rabbit Hole Computing™
 ; 
 ; ZuluSCSI™ firmware is licensed under the GPL version 3 or any later version. 
 ; 
@@ -61,3 +61,68 @@ start:
     in null, 14                 side 0  ; Padding bits
     wait 1 gpio REQ             side 0  ; Wait for REQ high
     jmp x-- start               side 1  ; Deassert ACK, decrement byte count and jump to start
+
+
+; Synchronous transfers (SCSI-2 6.1.5.2)
+;
+; In synchronous mode the target sends REQ pulses without waiting for ACK,
+; up to the negotiated REQ/ACK offset. The pulses can begin as soon as the
+; target enters a data phase, so the REQ capture state machine below is
+; started before ACK is negated on the last byte of the preceding phase.
+;
+; Two state machines capture every REQ pulse in parallel. Both are started at
+; the same time and run on the same pins, so word N in each RX FIFO belongs
+; to transfer N:
+; - The data capture state machine's words are copied to memory by DMA.
+; - The token capture state machine's words are copied by a second DMA
+;   channel to the TX FIFO of scsi_host_sync_ack, which sends one ACK pulse
+;   per word. The DMA sniffer checks parity on the way.
+; The token DMA is given the transfer count, so the target gets exactly that
+; many ACKs. An ACK is only sent for a REQ that has been captured, so neither
+; FIFO can hold more words than the REQ/ACK offset (max 8, the joined FIFO
+; depth), and the capture state machines never stall and miss a REQ.
+;
+; For DATA OUT, each captured word counts one REQ pulse, and the C code
+; answers it with one byte and one ACK pulse.
+
+; REQ pulse capture, 8-bit bus.
+; Samples DB0-DB7 and DBP on every leading edge of REQ.
+; Configure left shift with autopush threshold 9, so that each transfer is
+; pushed as its own word with the data in bits 0-8.
+.program scsi_host_sync_read
+.wrap_target
+    wait 0 gpio REQ                     ; Wait for REQ assertion
+    in pins, 9                          ; Sample data and parity, autopush
+    wait 1 gpio REQ                     ; Wait for REQ negation
+.wrap
+
+; REQ pulse capture, 8-bit bus, with inverted data for DMA to memory.
+; The bus signals are active low, and on boards without GPIO input inversion
+; the data has to be inverted here. Bits 0-7 of each word are the data byte.
+.program scsi_host_sync_read_inv
+.wrap_target
+    wait 0 gpio REQ                     ; Wait for REQ assertion
+    mov isr, ~pins                      ; Sample and invert data
+    push block
+    wait 1 gpio REQ                     ; Wait for REQ negation
+.wrap
+
+; REQ pulse capture, 16-bit bus.
+; Configure left shift with autopush threshold 18.
+.program scsi_host_sync_read_wide
+.wrap_target
+    wait 0 gpio REQ                     ; Wait for REQ assertion
+    in pins, 18                         ; Sample data and parity, autopush
+    wait 1 gpio REQ                     ; Wait for REQ negation
+.wrap
+
+; ACK pulse generator for synchronous DATA IN.
+; Sends one ACK pulse for each word written to the TX FIFO.
+; The delays are patched at runtime to give the negotiated assertion period,
+; negation period and transfer period. A stalled pull extends the negation.
+.program scsi_host_sync_ack
+    .side_set 1
+.wrap_target
+    pull block                  side 1  ; Negate ACK, wait for next REQ and negation period
+    nop                         side 0  ; Assert ACK, wait for assertion period
+.wrap

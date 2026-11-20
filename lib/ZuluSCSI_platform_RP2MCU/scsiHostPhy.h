@@ -1,5 +1,5 @@
 /** 
- * ZuluSCSI™ - Copyright (c) 2022-2025 Rabbit Hole Computing™
+ * ZuluSCSI™ - Copyright (c) 2022-2026 Rabbit Hole Computing™
  * 
  * ZuluSCSI™ firmware is licensed under the GPL version 3 or any later version. 
  * 
@@ -45,6 +45,16 @@ void scsiHostPhySetATN(bool atn);
 // Set wide (16-bit) bus mode
 // busWidth - 0 for 8-bit, 1 for 16-bit
 void scsiHostSetBusWidth(int busWidth);
+
+// Largest REQ/ACK offset supported for synchronous transfers
+int scsiHostPhyMaxSyncOffset();
+
+// Store the synchronous transfer agreement negotiated with a target.
+// It is used for the data phases of all following commands to that target,
+// until changed or until the next bus reset.
+// syncPeriod - transfer period factor (period / 4 ns) from the SDTR message
+// syncOffset - REQ/ACK offset, 0 for asynchronous transfers
+void scsiHostPhySetSyncAgreement(int target_id, int syncPeriod, int syncOffset);
 
 // Read the current communication phase as signaled by the target
 // Matches SCSI_PHASE enumeration from scsi.h.
