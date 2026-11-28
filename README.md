@@ -254,6 +254,8 @@ If image file is found but configuration is missing, a default configuration is 
 
 An annotated example config file is available here: [zuluscsi.ini](zuluscsi.ini).
 
+See [Manual tape loading](docs/ManualTapeLoad.md) for the option to leave a tape drive empty after unload.
+
 Performance
 -----------
 Performance information for the various ZuluSCSI hardware models is [documented separately, here](https://github.com/ZuluSCSI/ZuluSCSI-firmware/wiki/Performance)
