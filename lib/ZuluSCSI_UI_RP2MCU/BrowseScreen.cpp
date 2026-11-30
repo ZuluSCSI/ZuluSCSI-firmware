@@ -35,8 +35,17 @@ void BrowseScreen::init(int index)
 
   initScrollers(2);
 
-  setupScroller(0, 42, 22, 88, 8, 1);
-  setupScroller(1, 42, 36, 88, 8, 1);
+  if (isCompact())
+  {
+    // The item name gets the whole first row
+    setupScroller(0, 0, 0, COMPACT_COLUMN_X, 8, 1);
+    setupScroller(1, 42, 8, COMPACT_COLUMN_X - 42, 8, 1);
+  }
+  else
+  {
+    setupScroller(0, 42, 22, 88, 8, 1);
+    setupScroller(1, 42, 36, 88, 8, 1);
+  }
 
   _scsiId = index;
   _deviceMap = &g_devices[_scsiId];
@@ -114,7 +123,13 @@ void BrowseScreen::init(int index)
 
 void BrowseScreen::draw()
 {
-  _display->setCursor(0,0);             
+  if (isCompact())
+  {
+    drawCompact();
+    return;
+  }
+
+  _display->setCursor(0,0);
   _display->print(F("Browser"));
 
    _iconX = _display->width();
@@ -161,10 +176,49 @@ void BrowseScreen::draw()
       break;
   }
   
-  _display->setCursor(42,56);    
+  _display->setCursor(42,56);
   _display->print((_currentObjectIndex+1));
   _display->print(" of ");
   _display->print(totalNavigationObjects());
+}
+
+void BrowseScreen::drawCompact()
+{
+  // Row 0 is the item name scroller
+  _display->setCursor(0, 8);
+  _display->print(F("Path:"));
+
+  if (_currentObjectType != NAV_OBJECT_DIR)
+  {
+    _display->setCursor(0, 16);
+    _display->print(F("Size:"));
+    _display->setCursor(42, 16);
+    makeImageSizeStr(_currentObjectSize, _sizeBuffer);
+    _display->print(_sizeBuffer);
+  }
+
+  _display->setCursor(0, 24);
+  switch(_currentObjectType)
+  {
+    case NAV_OBJECT_FILE:
+      _display->print(F("File"));
+      break;
+    case NAV_OBJECT_DIR:
+      _display->print(F("Dir"));
+      break;
+    case NAV_OBJECT_CUE:
+    case NAV_OBJECT_CUE_SIMPLE:
+      _display->print(F("BinCue"));
+      break;
+    default:
+      break;
+  }
+  _display->setCursor(42, 24);
+  _display->print((_currentObjectIndex+1));
+  _display->print(" of ");
+  _display->print(totalNavigationObjects());
+
+  drawCompactIdColumn(_scsiId, getIconForType(g_devices[_scsiId].DeviceType, true));
 }
 
 void BrowseScreen::sdCardStateChange(bool cardIsPresent)

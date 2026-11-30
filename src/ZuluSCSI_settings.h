@@ -60,6 +60,15 @@ typedef enum
     WIFI_SECURITY_WPA3_WPA2, // WPA3 SAE, also programming the WPA2 PSK
 } zuluscsi_wifi_security_t;
 
+// Control board OLED panel size requested by the ControlBoardDisplaySize setting.
+// CONTROL_BOARD_DISPLAY_128X64 must stay 0 so a zeroed settings struct keeps the default.
+// must be in the same order as control_board_display_size_strings[] in ZuluSCSI_settings.cpp
+typedef enum
+{
+    CONTROL_BOARD_DISPLAY_128X64 = 0,
+    CONTROL_BOARD_DISPLAY_128X32,
+} zuluscsi_control_board_display_size_t;
+
 
 typedef enum {
     MASS_STORAGE_MODE_NONE,
@@ -172,6 +181,8 @@ typedef struct __attribute__((__packed__)) scsi_system_settings_t
 #if ENABLE_COW
     uint16_t cowBufferSize;
 #endif
+
+    uint8_t controlBoardDisplaySize; // zuluscsi_control_board_display_size_t
 } scsi_system_settings_t;
 
 // This struct should only have new setting added to the end
@@ -268,6 +279,9 @@ public:
 
     // convert string to Wi-Fi security mode
     zuluscsi_wifi_security_t stringToWifiSecurity(const char *wifi_security_str);
+
+    // convert string to control board display size
+    zuluscsi_control_board_display_size_t stringToControlBoardDisplaySize(const char *display_size_str);
 
     // convert string to AlignUnalignedAccesses mode -- static because it's
     // called from readIniSCSIDeviceSetting(), a free function with no

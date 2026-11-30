@@ -666,6 +666,8 @@ Control Board Config
 
 - `ControlBoardDimDisplay` - if set to 1, then the screen will be a bit dimmer
 
+- `ControlBoardDisplaySize` - Size of the SSD1306 OLED display, either `128x64` (default) or `128x32`. The 128x32 size uses compact versions of all the screens. The size is read when the control board starts, so a change needs a reboot
+
 - `ControlBoardScreenSaverTimeSec` - Sets the seconds before the screen savers starts. 0 means screen saver is disabled
 
 - `ControlBoardScreenSaverStyle` - There are several screen savers, each ones uses more resources, so if you see a performance drop try a lower numbered one:

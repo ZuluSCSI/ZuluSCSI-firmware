@@ -237,6 +237,97 @@ void Screen::drawIconFromRight(const uint8_t *icon, int extraSpace, int y)
     _iconX -= extraSpace;
 }
 
+bool Screen::isCompact()
+{
+  return _display->height() <= 32;
+}
+
+void Screen::drawCompactIdColumn(int scsiId, const uint8_t *icon)
+{
+  int columnWidth = _display->width() - COMPACT_COLUMN_X;
+  _display->fillRect(COMPACT_COLUMN_X, 0, columnWidth, _display->height(), BLACK);
+
+  if (scsiId >= 0 && scsiId != SCREEN_ID_OTHER)
+  {
+    char id[8];
+    itoa(scsiId, id, 10);
+
+    // A two digit ID doesn't fit in the column at double size
+    int size = strlen(id) > 1 ? 1 : 2;
+    int textWidth = strlen(id) * 6 * size - size; // without the trailing blank column
+    _display->setTextSize(size);
+    _display->setCursor(COMPACT_COLUMN_X + (columnWidth - textWidth + 1) / 2, size == 2 ? 0 : 4);
+    _display->print(id);
+    _display->setTextSize(1);
+  }
+
+  if (icon != NULL)
+  {
+    _display->drawBitmap(COMPACT_COLUMN_X + (columnWidth - 12) / 2, 18, icon, 12, 12, WHITE);
+  }
+}
+
+void Screen::printWrappedCentered(const char *text, int x, int width)
+{
+  const int maxLines = 4;
+  int maxChars = (width + 1) / 6; // the last character's blank column can fall outside width
+  int lineStart[maxLines];
+  int lineLength[maxLines];
+  int lines = 0;
+
+  int pos = 0;
+  int len = strlen(text);
+  while (pos < len && lines < maxLines)
+  {
+    while (text[pos] == ' ')
+    {
+      pos++;
+    }
+    int remaining = len - pos;
+    if (remaining == 0)
+    {
+      break;
+    }
+
+    int take = remaining;
+    int next = len;
+    if (remaining > maxChars)
+    {
+      // Break at the last space or dash that fits, otherwise mid word.
+      // The separator is dropped, e.g. "2026.11.27-devel" shows as "2026.11.27" over "devel"
+      take = maxChars;
+      next = pos + maxChars;
+      for (int i = 1; i <= maxChars; i++)
+      {
+        char c = text[pos + i];
+        if (c == ' ' || c == '-')
+        {
+          take = i;
+          next = pos + i + 1;
+        }
+      }
+    }
+    lineStart[lines] = pos;
+    lineLength[lines] = take;
+    lines++;
+    pos = next;
+  }
+
+  int lineHeight = lines <= 3 ? 10 : COMPACT_ROW_HEIGHT;
+  int y = (_display->height() - ((lines - 1) * lineHeight + 7)) / 2;
+  char line[32];
+  for (int i = 0; i < lines; i++)
+  {
+    int n = lineLength[i] < (int)sizeof(line) - 1 ? lineLength[i] : (int)sizeof(line) - 1;
+    memcpy(line, &text[lineStart[i]], n);
+    line[n] = '\0';
+
+    int lineWidth = n * 6 - 1;
+    _display->setCursor(x + (width - lineWidth) / 2, y + i * lineHeight);
+    _display->print(line);
+  }
+}
+
 void Screen::makeTimeStr(int seconds, char *buffer)
 {
   int pos = 0;
@@ -380,8 +471,8 @@ void Screen::saveScreenShot()
   logmsg("Creating screen shot");
   FsFile fileHandle = createFile();
 
-  int w = 128;
-  int h = 64;
+  int w = _display->width();
+  int h = _display->height();
   int imgSize = w*h;
 
   // set fileSize (used in bmp header)

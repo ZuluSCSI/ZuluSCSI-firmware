@@ -83,6 +83,13 @@ const char * const wifi_security_strings[] =
     "WPA3WPA2"
 };
 
+// must be in the same order as zuluscsi_control_board_display_size_t in ZuluSCSI_settings.h
+const char * const control_board_display_size_strings[] =
+{
+    "128x64",
+    "128x32"
+};
+
 #ifdef PLATFORM_AS400
 // must be in the same order as zuluscsi_align_unaligned_t in ZuluSCSI_gap_layout.h
 const char * const align_unaligned_strings[] =
@@ -695,6 +702,7 @@ scsi_system_settings_t *ZuluSCSISettings::initSystem(const char *presetName, boo
     cfgSys.controlBoardDimDisplay = false;
     cfgSys.controlBoardScreenSaverTimeSec = 300; // 5 mins
     cfgSys.controlBoardScreenSaverStyle = 2; // Slow Random ZuluSCSI logo. Very low load.
+    cfgSys.controlBoardDisplaySize = CONTROL_BOARD_DISPLAY_128X64;
     cfgSys.useFATAllocSize = false;
 #ifdef ZULUSCSI_MCU_RP20XX
     cfgSys.enableCDAudio = false;
@@ -910,7 +918,14 @@ scsi_system_settings_t *ZuluSCSISettings::initSystem(const char *presetName, boo
     cfgSys.controlBoardFlipDisplay =  log_ini_getbool("SCSI", "ControlBoardFlipDisplay", cfgSys.controlBoardFlipDisplay, CONFIGFILE, log_settings);
     cfgSys.controlBoardDimDisplay =  log_ini_getbool("SCSI", "ControlBoardDimDisplay", cfgSys.controlBoardDimDisplay, CONFIGFILE, log_settings);
     cfgSys.controlBoardScreenSaverTimeSec =  log_ini_getl("SCSI", "ControlBoardScreenSaverTimeSec", cfgSys.controlBoardScreenSaverTimeSec, CONFIGFILE, log_settings);
-    cfgSys.controlBoardScreenSaverStyle =  log_ini_getl("SCSI", "ControlBoardScreenSaverStyle", cfgSys.controlBoardScreenSaverStyle, CONFIGFILE, log_settings);   
+    cfgSys.controlBoardScreenSaverStyle =  log_ini_getl("SCSI", "ControlBoardScreenSaverStyle", cfgSys.controlBoardScreenSaverStyle, CONFIGFILE, log_settings);
+
+    char displaySize[16];
+    log_ini_gets("SCSI", "ControlBoardDisplaySize", "", displaySize, sizeof(displaySize), CONFIGFILE, log_settings);
+    if (displaySize[0] != '\0')
+    {
+        cfgSys.controlBoardDisplaySize = stringToControlBoardDisplaySize(displaySize);
+    }
 
     cfgSys.useFATAllocSize = log_ini_getbool("SCSI", "UseFATAllocSize", cfgSys.useFATAllocSize, CONFIGFILE, log_settings);
     cfgSys.enableCDAudio = log_ini_getbool("SCSI", "EnableCDAudio", cfgSys.enableCDAudio, CONFIGFILE, log_settings);
@@ -1221,6 +1236,20 @@ zuluscsi_wifi_security_t ZuluSCSISettings::stringToWifiSecurity(const char *wifi
 
     logmsg("Setting \"", wifi_security_target, "\" does not match any known Wi-Fi security mode, using WPA2");
     return WIFI_SECURITY_WPA2;
+}
+
+zuluscsi_control_board_display_size_t ZuluSCSISettings::stringToControlBoardDisplaySize(const char *display_size_target)
+{
+    for (uint8_t i = 0; i < sizeof(control_board_display_size_strings)/sizeof(control_board_display_size_strings[0]); i++)
+    {
+        if (strequals(display_size_target, control_board_display_size_strings[i]))
+        {
+            return (zuluscsi_control_board_display_size_t)i;
+        }
+    }
+
+    logmsg("Setting \"", display_size_target, "\" does not match any known control board display size, using 128x64");
+    return CONTROL_BOARD_DISPLAY_128X64;
 }
 
 #ifdef PLATFORM_AS400

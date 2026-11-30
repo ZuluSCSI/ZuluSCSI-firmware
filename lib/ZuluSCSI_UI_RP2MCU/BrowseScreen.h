@@ -63,6 +63,7 @@ private:
     int _returnStack[16];
     
     // UI
+    void drawCompact();
     void getCurrentFilenameAndUpdateScrollers();
     void setFolderAndUpdateScrollers(char *folder, int initialFile);
     

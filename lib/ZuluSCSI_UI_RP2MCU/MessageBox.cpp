@@ -43,18 +43,34 @@ void MessageBox::draw()
 {
     Screen::draw();
 
-    // NB: No Clear, as it should be drawn over the top of the current display     
+    // NB: No Clear, as it should be drawn over the top of the current display
 
-    Rectangle bounds = Rectangle{{15,10}, {98, 44}};
+    if (isCompact())
+    {
+        // Full height box, the screen edges stand in for the margin above and below
+        Rectangle bounds = Rectangle{{8,0}, {112, 32}};
 
-    _display->fillRect(bounds.topLeft.x,   bounds.topLeft.y,   bounds.size.width,  bounds.size.height, 0);
-    _display->drawRoundRect(bounds.topLeft.x+2, bounds.topLeft.y+2, bounds.size.width-4, bounds.size.height-4, 3, 1);
-    _display->drawRoundRect(bounds.topLeft.x+3, bounds.topLeft.y+3, bounds.size.width-6, bounds.size.height-6, 3, 1);
+        _display->fillRect(bounds.topLeft.x-2, bounds.topLeft.y, bounds.size.width+4, bounds.size.height, 0);
+        _display->drawRoundRect(bounds.topLeft.x, bounds.topLeft.y, bounds.size.width, bounds.size.height, 3, 1);
 
-    drawText(bounds, bounds.topLeft.y + 6, _title);
-    _display->drawLine(bounds.topLeft.x+2, bounds.topLeft.y + 15, bounds.topLeft.x+bounds.size.width-4, bounds.topLeft.y + 15, 1);
-    drawText(bounds, bounds.topLeft.y + 19, _line1);
-    drawText(bounds, bounds.topLeft.y + 28, _line2);
+        drawText(bounds, bounds.topLeft.y + 2, _title);
+        _display->drawLine(bounds.topLeft.x+1, bounds.topLeft.y + 11, bounds.topLeft.x+bounds.size.width-2, bounds.topLeft.y + 11, 1);
+        drawText(bounds, bounds.topLeft.y + 13, _line1);
+        drawText(bounds, bounds.topLeft.y + 22, _line2);
+    }
+    else
+    {
+        Rectangle bounds = Rectangle{{15,10}, {98, 44}};
+
+        _display->fillRect(bounds.topLeft.x,   bounds.topLeft.y,   bounds.size.width,  bounds.size.height, 0);
+        _display->drawRoundRect(bounds.topLeft.x+2, bounds.topLeft.y+2, bounds.size.width-4, bounds.size.height-4, 3, 1);
+        _display->drawRoundRect(bounds.topLeft.x+3, bounds.topLeft.y+3, bounds.size.width-6, bounds.size.height-6, 3, 1);
+
+        drawText(bounds, bounds.topLeft.y + 6, _title);
+        _display->drawLine(bounds.topLeft.x+2, bounds.topLeft.y + 15, bounds.topLeft.x+bounds.size.width-4, bounds.topLeft.y + 15, 1);
+        drawText(bounds, bounds.topLeft.y + 19, _line1);
+        drawText(bounds, bounds.topLeft.y + 28, _line2);
+    }
 
 #ifdef SCREEN_SHOTS
     saveScreenShot();

@@ -36,7 +36,7 @@ void ScreenList::init(int index)
 
   _cursorPos = _selectedItem;
   _screenOffset = 0;
-  int diff = MAX_LINES - (_selectedItem+1);
+  int diff = maxLines() - (_selectedItem+1);
   if (diff < 0)
   {
     _cursorPos  += diff;
@@ -52,13 +52,26 @@ void ScreenList::drawItem(int x, int y, int index)
   }
 }
 
+int ScreenList::maxLines()
+{
+  return isCompact() ? MAX_LINES_COMPACT : MAX_LINES;
+}
+
+void ScreenList::drawPosition(int rightX)
+{
+  char position[16];
+  snprintf(position, sizeof(position), "%d/%d", _selectedItem + 1, _totalItems);
+  _display->setCursor(rightX - (int)strlen(position) * 6, 0);
+  _display->print(position);
+}
+
 void ScreenList::draw()
-{   
-  int yOffset = 14;
+{
+  int yOffset = isCompact() ? 12 : 14;
   int xOffset = 0;
 
   int i;
-  for (i=0;i<MAX_LINES;i++)
+  for (i=0;i<maxLines();i++)
   {
     int ind = i + _screenOffset;
     if (ind < _totalItems)
@@ -86,7 +99,7 @@ void ScreenList::rotaryChange(int direction)
     else
     {
       _cursorPos++;
-      if (_cursorPos == MAX_LINES)
+      if (_cursorPos == maxLines())
       {
         _cursorPos--;
         _screenOffset++;

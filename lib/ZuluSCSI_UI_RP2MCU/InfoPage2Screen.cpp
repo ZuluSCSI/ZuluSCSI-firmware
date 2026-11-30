@@ -33,8 +33,16 @@ void InfoPage2Screen::init(int index)
   // Init the scroller
   initScrollers(2);
 
-  setupScroller(0, 52, 26, 88, 8, 1);
-  setupScroller(1, 52, 46, 88, 8, 1);
+  if (isCompact())
+  {
+    setupScroller(0, COMPACT_VALUE_X, 8, COMPACT_COLUMN_X - COMPACT_VALUE_X, 8, 1);
+    setupScroller(1, COMPACT_VALUE_X, 24, COMPACT_COLUMN_X - COMPACT_VALUE_X, 8, 1);
+  }
+  else
+  {
+    setupScroller(0, 52, 26, 88, 8, 1);
+    setupScroller(1, 52, 46, 88, 8, 1);
+  }
 
   // Set the scroller text
   DeviceMap &map = g_devices[_scsiId];
@@ -43,9 +51,15 @@ void InfoPage2Screen::init(int index)
 }
 
 void InfoPage2Screen::draw()
-{ 
-  _display->setCursor(0,0);      
-  DeviceMap &map = g_devices[_scsiId];       
+{
+  if (isCompact())
+  {
+    drawCompact();
+    return;
+  }
+
+  _display->setCursor(0,0);
+  DeviceMap &map = g_devices[_scsiId];
   if (map.NavObjectType == NAV_OBJECT_CUE || map.NavObjectType == NAV_OBJECT_CUE_SIMPLE)
   {
     _display->print(F("Info (3/3)"));
@@ -93,10 +107,37 @@ void InfoPage2Screen::draw()
   _display->setCursor(0,46);             
   _display->print(F("Serial:"));
 
-  _display->setCursor(0,56);             
+  _display->setCursor(0,56);
   _display->print(F("Quirks:"));
-  _display->setCursor(52,56);       
-  _display->print(map.Quirks); 
+  _display->setCursor(52,56);
+  _display->print(map.Quirks);
+}
+
+void InfoPage2Screen::drawCompact()
+{
+  DeviceMap &map = g_devices[_scsiId];
+
+  _display->setCursor(0, 0);
+  _display->print(F("Vendor:"));
+  _display->setCursor(COMPACT_VALUE_X, 0);
+  _display->print(map.Vendor);
+
+  _display->setCursor(0, 8);
+  _display->print(F("ProdId:"));
+
+  // Revision is at most 4 characters, so it shares a row with the quirks,
+  // which leaves room for three digit quirks before the ID column
+  _display->setCursor(0, 16);
+  _display->print(F("Rev:"));
+  _display->print(map.Revision);
+  _display->setCursor(52, 16);
+  _display->print(F("Quirks:"));
+  _display->print(map.Quirks);
+
+  _display->setCursor(0, 24);
+  _display->print(F("Serial:"));
+
+  drawCompactIdColumn(_scsiId, getIconForType(map.DeviceType, true));
 }
 
 void InfoPage2Screen::shortUserPress()

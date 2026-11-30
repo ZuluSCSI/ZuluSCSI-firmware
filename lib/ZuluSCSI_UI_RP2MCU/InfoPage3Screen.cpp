@@ -32,8 +32,14 @@ void InfoPage3Screen::init(int index)
 }
 
 void InfoPage3Screen::draw()
-{ 
-  _display->setCursor(0,0);             
+{
+  if (isCompact())
+  {
+    drawCompact();
+    return;
+  }
+
+  _display->setCursor(0,0);
   DeviceMap &map = g_devices[_scsiId];       
   _display->print(F("Info (3/3)"));
   
@@ -73,10 +79,37 @@ void InfoPage3Screen::draw()
   _display->setCursor(52,36);       
   _display->print(map.SectorsPerTrack);    
 
-  _display->setCursor(0,46);             
+  _display->setCursor(0,46);
   _display->print(F("Hd/Cyl:"));
-  _display->setCursor(52,46);       
-  _display->print(map.HeadsPerCylinder);    
+  _display->setCursor(52,46);
+  _display->print(map.HeadsPerCylinder);
+}
+
+void InfoPage3Screen::drawCompact()
+{
+  DeviceMap &map = g_devices[_scsiId];
+
+  _display->setCursor(0, 0);
+  _display->print(F("LBA:"));
+  _display->setCursor(COMPACT_VALUE_X, 0);
+  _display->print(map.LBA);
+
+  _display->setCursor(0, 8);
+  _display->print(F("Bt/Sec:"));
+  _display->setCursor(COMPACT_VALUE_X, 8);
+  _display->print(map.BytesPerSector);
+
+  _display->setCursor(0, 16);
+  _display->print(F("Sc/Trk:"));
+  _display->setCursor(COMPACT_VALUE_X, 16);
+  _display->print(map.SectorsPerTrack);
+
+  _display->setCursor(0, 24);
+  _display->print(F("Hd/Cyl:"));
+  _display->setCursor(COMPACT_VALUE_X, 24);
+  _display->print(map.HeadsPerCylinder);
+
+  drawCompactIdColumn(_scsiId, getIconForType(map.DeviceType, true));
 }
 
 void InfoPage3Screen::shortUserPress()

@@ -42,6 +42,8 @@ public:
 
 private:
     int _scsiId;
+
+    void drawCompact();
 };
 
 #endif

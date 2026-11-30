@@ -28,20 +28,25 @@
 #include "Screen.h"
 
 #define MAX_LINES 5
+#define MAX_LINES_COMPACT 2
 
 class ScreenList : public Screen
 {
- 
+
 public:
     ScreenList(Adafruit_SSD1306 *display) : Screen(display) {}
-    
+
 protected:
 	void virtual rotaryChange(int direction);
-	
+
 	void virtual init(int index);
 	void virtual draw();
 
 	void virtual drawItem(int x, int y, int index);
+
+	// Compact layouts only show a couple of items, so show where the selection is in the list,
+	// e.g. "2/6", right aligned to rightX on the title row
+	void drawPosition(int rightX);
 
 	int _selectedItem;
 	int _totalItems;
@@ -49,7 +54,8 @@ protected:
 private:
 	int _cursorPos;
     int _screenOffset;
-	
+
+	int maxLines();
 };
 
 #endif

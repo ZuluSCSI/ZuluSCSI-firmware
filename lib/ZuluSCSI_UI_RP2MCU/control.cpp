@@ -28,6 +28,7 @@
 #include <ZuluSCSI_buffer_control.h>
 #include <minIni.h>
 #include <scsi2sd.h>
+#include <new>
 
 #include "SystemMode.h"
 #include "control.h"
@@ -44,7 +45,8 @@
 #define TOTAL_CONTROL_BOARD_BUTTONS 3
 
 #define SCREEN_WIDTH 128 // OLED display width, in pixels
-#define SCREEN_HEIGHT 64 // OLED display height, in pixels
+#define SCREEN_HEIGHT 64 // OLED display height used until the configured size is known, in pixels
+#define SCREEN_HEIGHT_COMPACT 32 // OLED display height of the 128x32 option, in pixels
 #define OLED_RESET     -1 // Reset pin # (or -1 if sharing Arduino reset pin)
 #define SCREEN_ADDRESS 0x3C ///< See datasheet for Address; 0x3D for 128x64, 0x3C for 128x32
 
@@ -114,6 +116,7 @@ bool g_waitingForButton3Release[TOTAL_CONTROL_BOARD_BUTTONS];
 
 TwoWire g_wire(i2c1, GPIO_I2C_SDA, GPIO_I2C_SCL);
 Adafruit_SSD1306 *g_display;
+static uint8_t g_displayHeight = SCREEN_HEIGHT;
 DeviceMap *g_devices = nullptr;
 
 #if ZULUSCSI_RESERVED_SRAM_LEN == 0
@@ -513,6 +516,47 @@ bool initScreenHardware()
     return true;
 }
 
+// Display height in pixels selected by the ControlBoardDisplaySize setting
+static uint8_t configuredDisplayHeight()
+{
+    scsi_system_settings_t *cfg = g_scsi_settings.getSystem();
+    return cfg->controlBoardDisplaySize == CONTROL_BOARD_DISPLAY_128X32 ? SCREEN_HEIGHT_COMPACT : SCREEN_HEIGHT;
+}
+
+/**
+ * The display is started as 128x64 before the settings are read from the SD card.
+ * When a different size is configured, rebuild the display object in place, so the screens
+ * keep a valid pointer to it, and send the new panel geometry to the SSD1306.
+ * \returns false if the display could not be restarted
+ */
+static bool applyDisplaySize()
+{
+    uint8_t height = configuredDisplayHeight();
+    if (height == g_displayHeight)
+    {
+        return true;
+    }
+
+    g_display->~Adafruit_SSD1306();
+    new (g_display) Adafruit_SSD1306(SCREEN_WIDTH, height, &g_wire, OLED_RESET);
+
+    // The I2C bus is already running, don't let the library begin it again
+    if (!g_display->begin(SSD1306_SWITCHCAPVCC, SCREEN_ADDRESS, true, false))
+    {
+        logmsg("Failed to initialize ", (int)SCREEN_WIDTH, "x", (int)height, " Display. Disabling Control Board functionality");
+        g_displayEnabled = false;
+        g_controlBoardEnabled = false;
+        return false;
+    }
+    g_displayHeight = height;
+
+    g_display->clearDisplay();
+    g_display->display();
+
+    logmsg("Control Board display size set to ", (int)SCREEN_WIDTH, "x", (int)height);
+    return true;
+}
+
 bool initControlBoardHardware()
 {
     // System clock may have changed
@@ -526,6 +570,12 @@ bool initControlBoardHardware()
     uint32_t test_i2c_bus_speed = g_i2c_bus_speed;
     g_wire.setClock(test_i2c_bus_speed);
     g_wire.begin();
+
+    // Must happen before setting the rotation and text wrap, rebuilding the display resets them
+    if (!applyDisplaySize())
+    {
+        return false;
+    }
 
     initScreens();
 

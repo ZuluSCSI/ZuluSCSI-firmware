@@ -103,6 +103,8 @@ private:
     float _per;
     ProgressBar _progressBar;
 
+    void drawCompact();
+
 #ifdef SCREEN_SHOTS
     bool _screenShotTaken;
 #endif

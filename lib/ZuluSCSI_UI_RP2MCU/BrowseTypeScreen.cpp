@@ -45,6 +45,10 @@ void BrowseTypeScreen::draw()
 {     
   _display->setCursor(0,0);             
   _display->print(F("Browse Type"));
+  if (isCompact())
+  {
+    drawPosition(128);
+  }
   _display->drawLine(0,10,127,10, 1);
 
   ScreenList::draw();

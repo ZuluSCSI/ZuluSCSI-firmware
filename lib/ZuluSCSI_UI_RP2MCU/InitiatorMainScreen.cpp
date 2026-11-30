@@ -36,8 +36,19 @@ void InitiatorMainScreen::init(int index)
 }
 
 void InitiatorMainScreen::draw()
-{ 
-  _display->setCursor(0,0);             
+{
+  if (isCompact())
+  {
+    // No room for the title, the devices fill the display as a 4 x 2 grid
+    int i;
+    for (i = 0; i < 8; i++)
+    {
+      drawCompactSCSIItem((i % 4) * 32, (i / 4) * 16, i);
+    }
+    return;
+  }
+
+  _display->setCursor(0,0);
   _display->print(F("Initiator Scanning..."));
   _display->drawLine(0,10,127,10, 1);
 
@@ -125,6 +136,48 @@ void InitiatorMainScreen::drawSCSIItem(int x, int y, int index)
   {
     const uint8_t *deviceIcon = getIconForType(map->DeviceType, true);
     _display->drawBitmap(x+43, y, deviceIcon, 12,12, WHITE);
+  }
+}
+
+const uint8_t *InitiatorMainScreen::getStatusIcon(DeviceMap *map)
+{
+  switch(map->InitiatorDriveStatus)
+  {
+    case INITIATOR_DRIVE_PROBING:
+      return icon_scanning;
+
+    case INITIATOR_DRIVE_SCANNED:
+      return icon_ledoff;
+
+    case INITIATOR_DRIVE_CLONABLE:
+      return icon_ledsemi;
+
+    case INITIATOR_DRIVE_CLONED:
+      return icon_ledon;
+
+    case INITIATOR_DRIVE_HOST:
+      return icon_host;
+
+    case INITIATOR_DRIVE_UNKNOWN:
+    default:
+      return icon_question;
+  }
+}
+
+void InitiatorMainScreen::drawCompactSCSIItem(int x, int y, int index)
+{
+  DeviceMap *map = &g_devices[index];
+
+  _display->setCursor(x + 1, y + 4);
+  _display->print((int)index);
+
+  // Unlike the other status icons, the host icon has no blank columns on its left
+  const uint8_t *statusIcon = getStatusIcon(map);
+  _display->drawBitmap(x + (statusIcon == icon_host ? 8 : 6), y + 2, statusIcon, 12, 12, WHITE);
+
+  if (map->InitiatorDriveStatus == INITIATOR_DRIVE_CLONABLE || map->InitiatorDriveStatus == INITIATOR_DRIVE_CLONED)
+  {
+    _display->drawBitmap(x + 18, y + 2, getIconForType(map->DeviceType, true), 12, 12, WHITE);
   }
 }
 

@@ -32,6 +32,11 @@
 #define DEVICES_PER_PAGE 8
 #define DEVICES_PER_COLUMN 4
 
+// Compact layout: devices in a 4 x 2 grid, SD card status in the column on the right
+#define COMPACT_DEVICES_PER_ROW 4
+#define COMPACT_CELL_WIDTH 28
+#define COMPACT_CELL_HEIGHT 16
+
 #define NO_DEVICE_SELECTED -1
 
 extern bool g_sdAvailable;
@@ -71,9 +76,6 @@ void MainScreen::init(int index)
 
 void MainScreen::draw()
 {
-  _display->setCursor(0,0);             
-  _display->print(F("SCSI Map"));
-
   int page = 0;
   int deviceOffset = 0;
   if (_selectedDevice > NO_DEVICE_SELECTED)
@@ -81,7 +83,16 @@ void MainScreen::draw()
     page = (_selectedDevice/DEVICES_PER_PAGE);
     deviceOffset = page * DEVICES_PER_PAGE;
   }
-  
+
+  if (isCompact())
+  {
+    drawCompact(deviceOffset);
+    return;
+  }
+
+  _display->setCursor(0,0);
+  _display->print(F("SCSI Map"));
+
   int totalPages = S2S_MAX_TARGETS / DEVICES_PER_PAGE;
   if (totalPages > 1)
   {
@@ -332,6 +343,64 @@ void MainScreen::drawSCSIItem(int x, int y, int index)
   else
   {
     _display->drawBitmap(x+22, y, icon_ledoff, 12,12, WHITE);
+  }
+}
+
+void MainScreen::drawCompact(int deviceOffset)
+{
+  int i;
+  for (i = 0; i < DEVICES_PER_PAGE && i + deviceOffset < S2S_MAX_TARGETS; i++)
+  {
+    int x = (i % COMPACT_DEVICES_PER_ROW) * COMPACT_CELL_WIDTH;
+    int y = (i / COMPACT_DEVICES_PER_ROW) * COMPACT_CELL_HEIGHT;
+    drawCompactSCSIItem(x, y, i + deviceOffset);
+  }
+
+  // No page number on 16 ID boards, the IDs in the grid show which page it is
+  _display->drawBitmap(COMPACT_COLUMN_X + 2, 2, g_sdAvailable ? icon_sd : icon_nosd, 12, 12, WHITE);
+}
+
+void MainScreen::drawCompactSCSIItem(int x, int y, int index)
+{
+  DeviceMap *map = &g_devices[index];
+
+  // The selected device is drawn inverted
+  uint16_t color = WHITE;
+  if (_selectedDevice == index)
+  {
+    _display->fillRoundRect(x, y, COMPACT_CELL_WIDTH - 1, COMPACT_CELL_HEIGHT, 3, WHITE);
+    color = BLACK;
+  }
+
+  char id[8];
+  itoa(index, id, 10);
+  _display->setTextColor(color);
+  _display->setCursor(x + 2, y + 4);
+  _display->print(id);
+  _display->setTextColor(WHITE);
+
+  int iconX = x + 3 + strlen(id) * 6;
+  if (map->Active)
+  {
+    _display->drawBitmap(iconX, y + 2, getIconForType(map->DeviceType, true), 12, 12, color);
+
+    // Small ROM drive or raw marker, when it fits in the cell
+    int markerX = iconX + 13;
+    if (markerX + 5 < x + COMPACT_CELL_WIDTH)
+    {
+      if (map->IsRom)
+      {
+        _display->drawBitmap(markerX, y + 4, icon_rom_small, 5, 7, color);
+      }
+      else if (map->IsRaw)
+      {
+        _display->drawBitmap(markerX, y + 4, icon_raw_small, 5, 7, color);
+      }
+    }
+  }
+  else
+  {
+    _display->drawBitmap(iconX, y + 2, icon_ledoff, 12, 12, color);
   }
 }
 

@@ -32,6 +32,11 @@
 #define SCREEN_ID_OTHER 255
 #define SCREEN_ID_NO_PREVIOUS -1
 
+// Compact layouts, used when the display is 128x32
+#define COMPACT_ROW_HEIGHT 8   // Four rows of text, at y = 0, 8, 16 and 24
+#define COMPACT_COLUMN_X 112   // Right hand column holding the SCSI ID and device icon
+#define COMPACT_VALUE_X 48     // Values following the labels of the compact info pages
+
 class Screen
 {
 protected:
@@ -96,6 +101,17 @@ protected:
 
 	void printNumberFromTheRight(int number, int extraSpace, int y);
 
+	// True when the display is 128x32, screens then draw their compact layout
+	bool isCompact();
+
+	// Compact layouts: SCSI ID with the device icon below it, in the column right of COMPACT_COLUMN_X.
+	// Clears the column first, as scrolling text runs underneath it. icon can be NULL.
+	void drawCompactIdColumn(int scsiId, const uint8_t *icon);
+
+	// Word wrap text at spaces and dashes to fit width, center each line horizontally from x,
+	// and center the block of lines vertically on the display
+	void printWrappedCentered(const char *text, int x, int width);
+
 	FsFile createFile();
 	void saveScreenShot();
 
@@ -142,6 +158,15 @@ private:
 
 	const uint8_t  icon_select[8] = {
 		0x00, 0x40, 0x70, 0x7E, 0x7E, 0x70, 0x40, 0x00
+	};
+
+	// 5x7 markers for the compact main screen
+	const uint8_t  icon_raw_small[7] = {
+		0xf0, 0x88, 0x88, 0xf0, 0xa0, 0x90, 0x88
+	};
+
+	const uint8_t  icon_rom_small[7] = {
+		0x50, 0xf8, 0x88, 0x88, 0x88, 0xf8, 0x50
 	};
 
 	const uint8_t  icon_raw[24] = {

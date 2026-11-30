@@ -33,8 +33,16 @@ void InfoScreen::init(int index)
   // Init the scroller
   initScrollers(2);
 
-  setupScroller(0, 52, 16, 76, 8, 1);
-  setupScroller(1, 52, 26, 76, 8, 1);
+  if (isCompact())
+  {
+    setupScroller(0, COMPACT_VALUE_X, 0, COMPACT_COLUMN_X - COMPACT_VALUE_X, 8, 1);
+    setupScroller(1, COMPACT_VALUE_X, 8, COMPACT_COLUMN_X - COMPACT_VALUE_X, 8, 1);
+  }
+  else
+  {
+    setupScroller(0, 52, 16, 76, 8, 1);
+    setupScroller(1, 52, 26, 76, 8, 1);
+  }
 
   // Set the scroller text
   DeviceMap &map = g_devices[_scsiId];
@@ -44,10 +52,16 @@ void InfoScreen::init(int index)
 }
 
 void InfoScreen::draw()
-{ 
+{
   DeviceMap &map = g_devices[_scsiId];
 
-  _display->setCursor(0,0);    
+  if (isCompact())
+  {
+    drawCompact();
+    return;
+  }
+
+  _display->setCursor(0,0);
   _display->print(F("Info (1/3)"));         
   
   _iconX = _display->width();
@@ -113,7 +127,64 @@ void InfoScreen::draw()
     case BROWSE_METHOD_NOT_BROWSABLE:
       _display->print(F("Fixed"));
       break;
-  }   
+  }
+}
+
+void InfoScreen::drawCompact()
+{
+  DeviceMap &map = g_devices[_scsiId];
+
+  _display->setCursor(0, 0);
+  if (map.NavObjectType == NAV_OBJECT_CUE || map.NavObjectType == NAV_OBJECT_CUE_SIMPLE)
+  {
+    _display->print(F("BinCue:"));
+  }
+  else
+  {
+    _display->print(F("File:"));
+  }
+
+  _display->setCursor(0, 8);
+  _display->print(F("Folder:"));
+
+  // No room for the ROM and raw icons, so they follow the size
+  _display->setCursor(0, 16);
+  _display->print(F("Size:"));
+  _display->setCursor(COMPACT_VALUE_X, 16);
+  makeImageSizeStr(map.Size, _sizeBuffer);
+  _display->print(_sizeBuffer);
+  if (map.IsRom)
+  {
+    _display->print(F(" ROM"));
+  }
+  else if (map.IsRaw)
+  {
+    _display->print(F(" RAW"));
+  }
+
+  _display->setCursor(0, 24);
+  _display->print(F("Style:"));
+  _display->setCursor(COMPACT_VALUE_X, 24);
+  switch(map.BrowseMethod)
+  {
+    case BROWSE_METHOD_IMDDIR:
+      _display->print(F("ImgDir"));
+      break;
+
+    case BROWSE_METHOD_IMGX:
+      _display->print(F("ImgX"));
+      break;
+
+    case BROWSE_METHOD_USE_PREFIX:
+      _display->print(F("Prefix"));
+      break;
+
+    case BROWSE_METHOD_NOT_BROWSABLE:
+      _display->print(F("Fixed"));
+      break;
+  }
+
+  drawCompactIdColumn(_scsiId, getIconForType(map.DeviceType, true));
 }
 
 void InfoScreen::shortUserPress()

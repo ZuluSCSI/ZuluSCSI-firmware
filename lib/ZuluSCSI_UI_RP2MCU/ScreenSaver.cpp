@@ -119,6 +119,10 @@ void drawScreenSaver()
 {
     if (millis() > nextScreenSaverChange)
     {
+        // 128x64 or 128x32
+        const int width = g_display->width();
+        const int height = g_display->height();
+
         if (currentSelection != SCREENSAVER_BLANK) // i.e. not blank
         {
             g_display->clearDisplay();
@@ -127,22 +131,29 @@ void drawScreenSaver()
             {
                 case SCREENSAVER_RANDOM_DVDSTYLE_LOGO:
                 {
-                    scrX = random(64);
-                    scrY = random(33);
+                    scrX = random(width - 64);
+                    scrY = random(height - 31);
                     g_display->drawBitmap(scrX,scrY, icon_zuluscsi_mini,64,31 , WHITE);
                     break;
                 }
                 case SCREENSAVER_BOUNCING_DVDSTYLE_LOGO:
                 {
+                    const int maxX = width - 66;
+                    const int maxY = height - 34;
                     scrX += dirX?1:-1;
                     scrY += dirY?1:-1;
-                    if (scrX > 62  || scrX<1)
+                    if (scrX > maxX  || scrX<1)
                     {
                         dirX = !dirX;
                     }
-                    if (scrY > 30  || scrY<1)
+                    if (scrY > maxY  || scrY<1)
                     {
                         dirY = !dirY;
+                    }
+                    if (maxY < 1)
+                    {
+                        // The logo fills the height of a 128x32 display, only bounce sideways
+                        scrY = 0;
                     }
                     g_display->drawBitmap(scrX,scrY, icon_zuluscsi_mini,64,31 , WHITE);
                     break;
@@ -172,12 +183,12 @@ void drawScreenSaver()
 
                             if (currentSelection == SCREENSAVER_HORIZONTAL_SCROLLING_ICONS)
                             {
-                                points[index].set(-12, random(54));
+                                points[index].set(-12, random(height - 10));
                                 vectors[index].set(random(3)+1, 0);
                             }
                             else
                             {
-                                points[index].set(random(116), -12);
+                                points[index].set(random(width - 12), -12);
                                 vectors[index].set(0, random(3)+1);
                             }
                             sT[index] = random(11);
@@ -192,14 +203,14 @@ void drawScreenSaver()
 
                         if (currentSelection == SCREENSAVER_HORIZONTAL_SCROLLING_ICONS)
                         {
-                            if (points[i].x > 127)
+                            if (points[i].x > width - 1)
                             {
                                 sA[i] = false;
                             }
                         }
                         else
                         {
-                            if (points[i].y > 63)
+                            if (points[i].y > height - 1)
                             {
                                 sA[i] = false;
                             }
@@ -236,18 +247,18 @@ void drawScreenSaver()
                     {
                         sA[index] = true;
                         size[index] = random(4);
-                        points[index].set(64, 32);
-                        
+                        points[index].set(width / 2, height / 2);
+
                         float tX, tY;
                         if (random(2) == 0)
                         {
-                            tX = (random(2)==0) ? 127 : 0;
-                            tY = random(76)-12;
+                            tX = (random(2)==0) ? width - 1 : 0;
+                            tY = random(height + 12)-12;
                         }
                         else
                         {
-                            tX = random(140)-12;
-                            tY = (random(2)==0) ? 63 : 0;
+                            tX = random(width + 12)-12;
+                            tY = (random(2)==0) ? height - 1 : 0;
                         }
 
                         Vec2D vec = Vec2D(points[index].x, points[index].y, tX, tY);
@@ -264,11 +275,11 @@ void drawScreenSaver()
                         
                         points[i] += vectors[i];
 
-                        if (points[i].x > 127 || points[i].x < -12)
+                        if (points[i].x > width - 1 || points[i].x < -12)
                         {
                             sA[i] = false;
                         }
-                        if (points[i].y > 63 || points[i].y < -12)
+                        if (points[i].y > height - 1 || points[i].y < -12)
                         {
                             sA[i] = false;
                         }

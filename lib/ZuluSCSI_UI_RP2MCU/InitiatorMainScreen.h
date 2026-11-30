@@ -42,6 +42,8 @@ private:
     int _scsiId;
 
     void drawSCSIItem(int x, int y, int index);
+    void drawCompactSCSIItem(int x, int y, int index);
+    const uint8_t *getStatusIcon(DeviceMap *map);
 };
 
 extern InitiatorMainScreen *_initiatorMainScreen;

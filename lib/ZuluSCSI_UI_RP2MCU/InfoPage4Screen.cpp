@@ -24,6 +24,9 @@
 #include "InfoPage4Screen.h"
 #include "ZuluSCSI_log.h"
 
+// The compact layout labels are up to 9 characters long
+#define BINCUE_VALUE_X 60
+
 void InfoPage4Screen::init(int index)
 {
   Screen::init(index);
@@ -32,15 +35,28 @@ void InfoPage4Screen::init(int index)
 
    initScrollers(1);
 
-  setupScroller(0, 52, 26, 76, 8, 1);
+  if (isCompact())
+  {
+    setupScroller(0, BINCUE_VALUE_X, 0, COMPACT_COLUMN_X - BINCUE_VALUE_X, 8, 1);
+  }
+  else
+  {
+    setupScroller(0, 52, 26, 76, 8, 1);
+  }
   
   DeviceMap &map = g_devices[_scsiId];      
  setScrollerText(0, map.CueFilename);
 }
 
 void InfoPage4Screen::draw()
-{ 
-  _display->setCursor(0,0);             
+{
+  if (isCompact())
+  {
+    drawCompact();
+    return;
+  }
+
+  _display->setCursor(0,0);
   DeviceMap &map = g_devices[_scsiId];       
   _display->print(F("Info (2/3)"));
   
@@ -92,14 +108,54 @@ void InfoPage4Screen::draw()
   _display->print(_sizeBuffer);    
   _display->print("B");  
   
-    _display->setCursor(0,56);             
+    _display->setCursor(0,56);
   _display->print(F("Bin Size:"));
-  _display->setCursor(52,56);    
+  _display->setCursor(52,56);
   makeImageSizeStr(map.Size, _sizeBuffer);
   _display->print(_sizeBuffer);
 
-  
-  
+
+
+}
+
+void InfoPage4Screen::drawCompact()
+{
+  DeviceMap &map = g_devices[_scsiId];
+
+  _display->setCursor(0, 0);
+  _display->print(F("Cue:"));
+
+  _display->setCursor(0, 8);
+  switch(map.NavObjectType)
+  {
+    case NAV_OBJECT_CUE:
+      _display->print(F("Bins:"));
+      break;
+
+    case NAV_OBJECT_CUE_SIMPLE:
+      _display->print(F("Tracks:"));
+      break;
+
+    default:
+      break;
+  }
+  _display->setCursor(BINCUE_VALUE_X, 8);
+  _display->print(map.TotalBins);
+
+  _display->setCursor(0, 16);
+  _display->print(F("Cue Size:"));
+  _display->setCursor(BINCUE_VALUE_X, 16);
+  makeImageSizeStr(map.CueSize, _sizeBuffer);
+  _display->print(_sizeBuffer);
+  _display->print("B");
+
+  _display->setCursor(0, 24);
+  _display->print(F("Bin Size:"));
+  _display->setCursor(BINCUE_VALUE_X, 24);
+  makeImageSizeStr(map.Size, _sizeBuffer);
+  _display->print(_sizeBuffer);
+
+  drawCompactIdColumn(_scsiId, getIconForType(map.DeviceType, true));
 }
 
 void InfoPage4Screen::shortUserPress()

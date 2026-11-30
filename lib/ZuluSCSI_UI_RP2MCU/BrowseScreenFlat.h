@@ -61,6 +61,7 @@ private:
     int _currntBrowseScreenType;
 
     // UI
+    void drawCompact();
     int navigateToNextObject();
     int navigateToPreviousObject();
     

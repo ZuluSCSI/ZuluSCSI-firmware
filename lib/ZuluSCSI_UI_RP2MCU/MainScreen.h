@@ -55,6 +55,9 @@ private:
     DeviceMap *_deviceMap;
     
     void drawSCSIItem(int x, int y, int index);
+
+    void drawCompact(int deviceOffset);
+    void drawCompactSCSIItem(int x, int y, int index);
 };
 
 #endif

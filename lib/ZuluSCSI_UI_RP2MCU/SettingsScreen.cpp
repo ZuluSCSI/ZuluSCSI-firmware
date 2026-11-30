@@ -80,8 +80,13 @@ void SettingsScreen::drawItem(int x, int y, int index)
 
 void SettingsScreen::draw()
 {
-  _display->setCursor(0,0);             
+  _display->setCursor(0,0);
   _display->print(F("Settings"));
+
+  if (isCompact())
+  {
+    drawPosition(110);
+  }
 
   _display->drawLine(0,10,112,10, 1);
 
