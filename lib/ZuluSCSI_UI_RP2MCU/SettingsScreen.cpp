@@ -55,8 +55,7 @@ enum
 // rows, so there's a row more once it has gone. It comes back when the first row is selected.
 #define SETTINGS_ROW0_Y 16
 #define SETTINGS_ROW_STEP 12
-#define SETTINGS_VISIBLE_ROWS 3
-#define SETTINGS_HINT_Y 52
+#define SETTINGS_VISIBLE_ROWS 4
 
 #define SETTINGS_COMPACT_ROW0_Y 13
 #define SETTINGS_COMPACT_ROW_STEP 10
@@ -209,12 +208,6 @@ void SettingsScreen::draw()
   if (_top + rows < ROW_COUNT)
   {
     drawTriangle(triangleX, rowY + rowStep * rows + 2, true);
-  }
-
-  if (!compact)
-  {
-    _display->setCursor(0, SETTINGS_HINT_Y);
-    _display->print(F("push:edit  usr:back"));
   }
 }
 
