@@ -186,6 +186,7 @@ typedef struct __attribute__((__packed__)) scsi_system_settings_t
 
     uint8_t controlBoardDisplaySize; // zuluscsi_control_board_display_size_t
     uint8_t controlBoardTextScrollRate; // characters the scrolling image names move at a time
+    bool controlBoardCacheAlphabetical; // sort the control board's image cache alphabetically
 } scsi_system_settings_t;
 
 // This struct should only have new setting added to the end

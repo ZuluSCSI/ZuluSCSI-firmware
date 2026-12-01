@@ -22,9 +22,11 @@
 #if defined(CONTROL_BOARD)
 
 #include <scsi2sd.h>
+#include "scsi.h"
 #include "ZuluSCSI_platform.h"
 #include "ZuluSCSI_disk.h"
 #include "ZuluSCSI_log.h"
+#include "ZuluSCSI_settings.h"
 
 #include "MessageBox.h"
 #include "cache.h"
@@ -38,6 +40,19 @@ bool g_cacheActive;
 int g_maxCount;
 int g_currentID;
 char g_tmpCacheFilepath[MAX_FILE_PATH];
+
+// The cache files hold fixed size records: file name, folder, size, type and cue file
+#define CACHE_RECORD_SIZE (MAX_PATH_LEN * 3 + sizeof(u_int64_t) + sizeof(NAV_OBJECT_TYPE))
+
+// ".cache/cache<ID><cat>.dat", with the ID as one character, 0 to 9 then A to F, as a character
+// past 9 like ':' isn't allowed in a file name. cat is '_' for the list of all the images,
+// otherwise a category's code.
+static void cacheFilePath(char *buffer, int scsiId, char cat)
+{
+    strcpy(buffer, ".cache/cache0_.dat");
+    buffer[12] = scsiEncodeID(scsiId);
+    buffer[13] = cat;
+}
 
 extern "C" bool doesDeviceHaveAnyCategoryFiles(int scsiId)
 {
@@ -86,10 +101,8 @@ void fileCallback(int count, const char *file, const char *path, u_int64_t size,
                 {
                     deviceMap->TotalFilesInCategory[i]++;
                     
-                    strcpy(g_tmpFilepath, ".cache/cache0_.dat");
-                    g_tmpFilepath[13] = *lastOpen;
-                    g_tmpFilepath[12] = (char)(g_currentID+48);
-                    
+                    cacheFilePath(g_tmpFilepath, g_currentID, *lastOpen);
+
                     FsFile catHandle = appendFile(g_tmpFilepath);
 
                     catHandle.write((u_int8_t *)file, MAX_PATH_LEN);
@@ -186,15 +199,13 @@ extern "C" int findCacheFile(int scsiId, char cat, const char *searchFile, const
         total = deviceMap->TotalFilesInCategory[catIndex];
     }
 
-    strcpy(g_tmpCacheFilepath, ".cache/cache0_.dat");
-    g_tmpCacheFilepath[13] = cat;
-    g_tmpCacheFilepath[12] = (char)(scsiId+48);
+    cacheFilePath(g_tmpCacheFilepath, scsiId, cat);
 
     FsVolume *vol = SD.vol();
     FsFile fHandle = vol->open(g_tmpCacheFilepath, O_RDONLY);
 
     int i;
-    int blockSize = ((MAX_PATH_LEN + MAX_PATH_LEN + MAX_PATH_LEN) + sizeof(u_int64_t) + sizeof(NAV_OBJECT_TYPE));
+    int blockSize = CACHE_RECORD_SIZE;
 
     char file[MAX_FILE_PATH];
     char path[MAX_FILE_PATH];
@@ -221,14 +232,12 @@ extern "C" int findCacheFile(int scsiId, char cat, const char *searchFile, const
 
 extern "C" void getCacheFile(int scsiId, char cat, int index, char *file, char *path, u_int64_t &size, NAV_OBJECT_TYPE &type, char *cueFile)
 {
-    strcpy(g_tmpCacheFilepath, ".cache/cache0_.dat");
-    g_tmpCacheFilepath[13] = cat;
-    g_tmpCacheFilepath[12] = (char)(scsiId+48);
+    cacheFilePath(g_tmpCacheFilepath, scsiId, cat);
 
     FsVolume *vol = SD.vol();
     FsFile fHandle = vol->open(g_tmpCacheFilepath, O_RDONLY);
 
-    int blockSize = ((MAX_PATH_LEN + MAX_PATH_LEN + MAX_PATH_LEN) + sizeof(NAV_OBJECT_TYPE) + sizeof(u_int64_t));
+    int blockSize = CACHE_RECORD_SIZE;
     int offset = blockSize * index;
 
     fHandle.seek(offset);
@@ -240,6 +249,171 @@ extern "C" void getCacheFile(int scsiId, char cat, int index, char *file, char *
     fHandle.read(cueFile, MAX_PATH_LEN);
     
     fHandle.close();
+}
+
+// Sorting the cache files alphabetically, with ControlBoardCacheAlphabetical
+
+#define SORT_TEMP_A ".cache/sortA.tmp"
+#define SORT_TEMP_B ".cache/sortB.tmp"
+#define SORT_MAX_RUN 64   // records sorted in memory at a time, at most
+
+// Alphabetical, ignoring case: by file name, then by folder
+static int compareRecords(const uint8_t *a, const uint8_t *b)
+{
+    int result = strcasecmp((const char *)a, (const char *)b);
+    if (result == 0)
+    {
+        result = strcasecmp((const char *)a + MAX_PATH_LEN, (const char *)b + MAX_PATH_LEN);
+    }
+    if (result == 0)
+    {
+        result = strcmp((const char *)a, (const char *)b);
+    }
+    return result;
+}
+
+static bool readRecord(FsFile &file, uint8_t *record)
+{
+    if (file.read(record, CACHE_RECORD_SIZE) != (int)CACHE_RECORD_SIZE)
+    {
+        return false;
+    }
+    // The name and folder are strings, make sure they end
+    record[MAX_PATH_LEN - 1] = '\0';
+    record[2 * MAX_PATH_LEN - 1] = '\0';
+    return true;
+}
+
+/**
+ * Sort a cache file alphabetically, on the SD card as there isn't the memory to hold it.
+ * Runs of as many records as fit in the first half of the SCSI data buffer are sorted in memory
+ * and written to a temporary file, then pairs of runs are merged between two temporary files
+ * until there is one run, which replaces the cache file. The SCSI bus is free while the cache is
+ * built, and the second half of the buffer is where the scan reads cue sheets.
+ */
+static void sortCacheFile(const char *path)
+{
+    FsVolume *vol = SD.vol();
+    uint8_t *buffer = scsiDev.data;
+    const uint32_t recordSize = CACHE_RECORD_SIZE;
+    uint32_t perRun = (sizeof(scsiDev.data) / 2) / recordSize;
+    if (perRun > SORT_MAX_RUN)
+    {
+        perRun = SORT_MAX_RUN;
+    }
+    if (perRun < 2)
+    {
+        return;
+    }
+
+    FsFile in = vol->open(path, O_RDONLY);
+    if (!in)
+    {
+        return;
+    }
+    uint32_t count = in.fileSize() / recordSize;
+    if (count < 2)
+    {
+        in.close();
+        return;
+    }
+
+    // Runs sorted in memory
+    FsFile out = vol->open(SORT_TEMP_A, O_WRONLY | O_CREAT | O_TRUNC);
+    if (!out)
+    {
+        in.close();
+        logmsg("Couldn't create ", SORT_TEMP_A, " to sort ", path);
+        return;
+    }
+    uint8_t order[SORT_MAX_RUN];
+    for (uint32_t start = 0; start < count; start += perRun)
+    {
+        uint32_t n = count - start < perRun ? count - start : perRun;
+        for (uint32_t i = 0; i < n; i++)
+        {
+            readRecord(in, buffer + i * recordSize);
+        }
+        for (uint32_t i = 0; i < n; i++)
+        {
+            uint32_t j = i;
+            while (j > 0 && compareRecords(buffer + order[j - 1] * recordSize, buffer + i * recordSize) > 0)
+            {
+                order[j] = order[j - 1];
+                j--;
+            }
+            order[j] = i;
+        }
+        for (uint32_t i = 0; i < n; i++)
+        {
+            out.write(buffer + order[i] * recordSize, recordSize);
+        }
+        platform_reset_watchdog();
+    }
+    in.close();
+    out.close();
+
+    // Merge pairs of runs, back and forth between the temporary files, until there is one run
+    const char *from = SORT_TEMP_A;
+    const char *to = SORT_TEMP_B;
+    uint8_t *recordA = buffer;
+    uint8_t *recordB = buffer + recordSize;
+    for (uint32_t run = perRun; run < count; run *= 2)
+    {
+        FsFile a = vol->open(from, O_RDONLY);
+        FsFile b = vol->open(from, O_RDONLY);
+        FsFile merged = vol->open(to, O_WRONLY | O_CREAT | O_TRUNC);
+        if (!a || !b || !merged)
+        {
+            logmsg("Couldn't open the temporary files to sort ", path);
+            a.close();
+            b.close();
+            merged.close();
+            return;
+        }
+        for (uint32_t start = 0; start < count; start += 2 * run)
+        {
+            uint32_t leftA = count - start < run ? count - start : run;
+            uint32_t startB = start + leftA;
+            uint32_t leftB = count - startB < run ? count - startB : run;
+            a.seekSet((uint64_t)start * recordSize);
+            b.seekSet((uint64_t)startB * recordSize);
+            bool haveA = leftA > 0 && readRecord(a, recordA);
+            bool haveB = leftB > 0 && readRecord(b, recordB);
+            while (haveA || haveB)
+            {
+                if (haveA && (!haveB || compareRecords(recordA, recordB) <= 0))
+                {
+                    merged.write(recordA, recordSize);
+                    leftA--;
+                    haveA = leftA > 0 && readRecord(a, recordA);
+                }
+                else
+                {
+                    merged.write(recordB, recordSize);
+                    leftB--;
+                    haveB = leftB > 0 && readRecord(b, recordB);
+                }
+            }
+            platform_reset_watchdog();
+        }
+        a.close();
+        b.close();
+        merged.close();
+
+        const char *swap = from;
+        from = to;
+        to = swap;
+    }
+
+    // The sorted records replace the cache file
+    SD.remove(path);
+    if (!SD.rename(from, path))
+    {
+        logmsg("Couldn't replace ", path, " with the sorted ", from);
+    }
+    SD.remove(to);
+    dbgmsg("Sorted ", path, ", ", (int)count, " images");
 }
 
 // By setting this, there are implicitely no categories
@@ -302,18 +476,34 @@ void buildCache()
 
             case BROWSE_METHOD_IMDDIR:
             {
-                strcpy(g_tmpFilepath, ".cache/cache0_.dat");
-                g_tmpFilepath[12] = (char)(i+48);
+                cacheFilePath(g_tmpFilepath, i, '_');
                 g_fileHandle = appendFile(g_tmpFilepath);
 
+                // The callback sets it to each image's index, so it stays -1 for no images
+                g_maxCount = -1;
                 bool hasDirs = false;
-                SDNavScanFilesRecursive.ScanFilesRecursive(deviceMap->RootFolder, hasDirs, fileCallback); 
+                SDNavScanFilesRecursive.ScanFilesRecursive(deviceMap->RootFolder, hasDirs, fileCallback);
 
                 g_fileHandle.close();
 
                 deviceMap->HasDirs = hasDirs;
-                
+
                 deviceMap->TotalFlatFiles = g_maxCount+1;
+
+                // The list of all the images and each category's list, alphabetically
+                if (g_scsi_settings.getSystem()->controlBoardCacheAlphabetical)
+                {
+                    cacheFilePath(g_tmpCacheFilepath, i, '_');
+                    sortCacheFile(g_tmpCacheFilepath);
+                    for (j = 0; j < g_totalCategories[i]; j++)
+                    {
+                        if (deviceMap->TotalFilesInCategory[j] > 1)
+                        {
+                            cacheFilePath(g_tmpCacheFilepath, i, g_categoryCodeAndNames[i][j][0]);
+                            sortCacheFile(g_tmpCacheFilepath);
+                        }
+                    }
+                }
 
                 if (!deviceMap->HasDirs)
                 {

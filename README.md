@@ -700,6 +700,8 @@ Control Board Config
 --------------------
 - `ControlBoardCache` - Enables caching of images. This will greatly improve performance when there are many images. set this to 1 to enable. Enabling will cause some wear on the SD card as the cache is built every time the card is inserted, and there is a slight delay on load (generally 1-2secs for large file sets). So if browsing is laggy, enable this
 
+- `ControlBoardCacheAlphabetical` - When the cache is built, sort the images alphabetically, ignoring case, by name and then by folder. This is on by default, set it to 0 to keep the order the images are found on the SD card. It applies to the flat browser and the category lists, which use the cache, not to the folder browser
+
 - `ControlBoardReverseRotary` - Some encoders work in the opposite direction, if you experience that, set this to 1
 
 - `ControlBoardFlipDisplay` - Rotates the screen 180 degrees. set this to 1 to flip
