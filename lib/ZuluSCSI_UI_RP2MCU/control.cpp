@@ -521,11 +521,61 @@ bool initScreenHardware()
     return true;
 }
 
-// Display height in pixels selected by the ControlBoardDisplaySize setting
+// Display height in pixels selected by the ControlBoardDisplaySize setting, the height the
+// screens are drawn at
 static uint8_t configuredDisplayHeight()
 {
     scsi_system_settings_t *cfg = g_scsi_settings.getSystem();
-    return cfg->controlBoardDisplaySize == CONTROL_BOARD_DISPLAY_128X32 ? SCREEN_HEIGHT_COMPACT : SCREEN_HEIGHT;
+    return cfg->controlBoardDisplaySize == CONTROL_BOARD_DISPLAY_128X64 ? SCREEN_HEIGHT : SCREEN_HEIGHT_COMPACT;
+}
+
+// ControlBoardDisplaySize = 128x32on64: the 128x32 screens in the middle of a 128x64 panel
+static bool compactOnTallPanel()
+{
+    return g_scsi_settings.getSystem()->controlBoardDisplaySize == CONTROL_BOARD_DISPLAY_128X32_ON_64;
+}
+
+/**
+ * For 128x32on64 the display object is 128x32, and begin() sets the SSD1306 up for a 32 row panel.
+ * Set it back to 64 rows, and start the picture on the panel 16 rows of memory before the 32 the
+ * screens draw, which puts them in the middle. The start line works on the panel's memory, so
+ * it puts them in the middle whichever way the module is wired. The other 32 rows of memory,
+ * which display() never writes, are cleared.
+ */
+static void centerCompactOnTallPanel()
+{
+    if (!compactOnTallPanel())
+    {
+        return;
+    }
+
+    const uint8_t margin = (SCREEN_HEIGHT - SCREEN_HEIGHT_COMPACT) / 2;
+    g_display->ssd1306_command(SSD1306_SETMULTIPLEX);
+    g_display->ssd1306_command(SCREEN_HEIGHT - 1);
+    g_display->ssd1306_command(SSD1306_SETCOMPINS);
+    g_display->ssd1306_command(0x12); // as begin() sets for a 128x64 panel
+    g_display->ssd1306_command(SSD1306_SETSTARTLINE | (SCREEN_HEIGHT - margin));
+
+    // Pages 4 to 7, after the 32 rows display() writes
+    g_display->ssd1306_command(SSD1306_PAGEADDR);
+    g_display->ssd1306_command(SCREEN_HEIGHT_COMPACT / 8);
+    g_display->ssd1306_command(SCREEN_HEIGHT / 8 - 1);
+    g_display->ssd1306_command(SSD1306_COLUMNADDR);
+    g_display->ssd1306_command(0);
+    g_display->ssd1306_command(SCREEN_WIDTH - 1);
+    int remaining = SCREEN_WIDTH * (SCREEN_HEIGHT - SCREEN_HEIGHT_COMPACT) / 8;
+    while (remaining > 0)
+    {
+        int count = remaining < 16 ? remaining : 16;
+        g_wire.beginTransmission(SCREEN_ADDRESS);
+        g_wire.write((uint8_t)0x40); // data follows
+        for (int i = 0; i < count; i++)
+        {
+            g_wire.write((uint8_t)0);
+        }
+        g_wire.endTransmission();
+        remaining -= count;
+    }
 }
 
 /**
@@ -554,11 +604,20 @@ static bool applyDisplaySize()
         return false;
     }
     g_displayHeight = height;
+    centerCompactOnTallPanel();
 
     g_display->clearDisplay();
     g_display->display();
 
-    logmsg("Control Board display size set to ", (int)SCREEN_WIDTH, "x", (int)height);
+    if (compactOnTallPanel())
+    {
+        logmsg("Control Board display size set to ", (int)SCREEN_WIDTH, "x", (int)height, " in the middle of a ",
+               (int)SCREEN_WIDTH, "x", (int)SCREEN_HEIGHT, " display");
+    }
+    else
+    {
+        logmsg("Control Board display size set to ", (int)SCREEN_WIDTH, "x", (int)height);
+    }
     return true;
 }
 
@@ -569,6 +628,7 @@ static bool applyDisplaySize()
 static void resetDisplay()
 {
     g_display->begin(SSD1306_SWITCHCAPVCC, SCREEN_ADDRESS, false, false);
+    centerCompactOnTallPanel();
     enableScreen(true);
     if (g_activeScreen != NULL)
     {

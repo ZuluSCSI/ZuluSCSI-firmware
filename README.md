@@ -706,7 +706,7 @@ Control Board Config
 
 - `ControlBoardDimDisplay` - if set to 1, then the screen will be a bit dimmer
 
-- `ControlBoardDisplaySize` - Size of the SSD1306 OLED display, either `128x64` (default) or `128x32`. The 128x32 size uses compact versions of all the screens. The size is read when the control board starts, so a change needs a reboot
+- `ControlBoardDisplaySize` - Size of the SSD1306 OLED display, either `128x64` (default) or `128x32`. The 128x32 size uses compact versions of all the screens. `128x32on64` shows the compact 128x32 screens in the middle of a 128x64 display. The size is read when the control board starts, so a change needs a reboot
 
 - `ControlBoardTextScrollRate` - How many characters at a time a long image name moves on the control board's Info screen and flat browser, from 1 to 10, default 3. It can also be changed from the settings screen until the next reboot
 

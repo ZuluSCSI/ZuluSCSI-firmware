@@ -87,7 +87,8 @@ const char * const wifi_security_strings[] =
 const char * const control_board_display_size_strings[] =
 {
     "128x64",
-    "128x32"
+    "128x32",
+    "128x32on64"
 };
 
 #ifdef PLATFORM_AS400

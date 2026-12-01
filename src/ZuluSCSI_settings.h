@@ -68,6 +68,7 @@ typedef enum
 {
     CONTROL_BOARD_DISPLAY_128X64 = 0,
     CONTROL_BOARD_DISPLAY_128X32,
+    CONTROL_BOARD_DISPLAY_128X32_ON_64, // the 128x32 screens in the middle of a 128x64 display
 } zuluscsi_control_board_display_size_t;
 
 
