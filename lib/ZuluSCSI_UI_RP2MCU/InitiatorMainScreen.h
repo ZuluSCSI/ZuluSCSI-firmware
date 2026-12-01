@@ -30,7 +30,7 @@
 class InitiatorMainScreen : public Screen
 {
 public:
-    InitiatorMainScreen(Adafruit_SSD1306 *display) : Screen(display) {}
+    InitiatorMainScreen(Adafruit_SSD1306 *display) : Screen(display), _firstId(0) {}
 
     SCREEN_TYPE screenType() { return SCREEN_INITIATOR_MAIN; }
 
@@ -41,8 +41,13 @@ public:
 private:
     int _scsiId;
 
+    // The first of the 8 IDs shown: 0, or 8 on a wide bus while IDs 8 to 15 are scanned
+    int _firstId;
+    int firstShownId();
+
     void drawSCSIItem(int x, int y, int index);
     void drawCompactSCSIItem(int x, int y, int index);
+    void drawDebugScanning(int iconX, int textY, int minX);
     const uint8_t *getStatusIcon(DeviceMap *map);
 };
 

@@ -701,8 +701,9 @@ scsi_system_settings_t *ZuluSCSISettings::initSystem(const char *presetName, boo
     cfgSys.controlBoardFlipDisplay = false;
     cfgSys.controlBoardDimDisplay = false;
     cfgSys.controlBoardScreenSaverTimeSec = 300; // 5 mins
-    cfgSys.controlBoardScreenSaverStyle = 2; // Slow Random ZuluSCSI logo. Very low load.
+    cfgSys.controlBoardScreenSaverStyle = 1; // Blank screen. No load.
     cfgSys.controlBoardDisplaySize = CONTROL_BOARD_DISPLAY_128X64;
+    cfgSys.controlBoardTextScrollRate = 1;
     cfgSys.useFATAllocSize = false;
 #ifdef ZULUSCSI_MCU_RP20XX
     cfgSys.enableCDAudio = false;
@@ -926,6 +927,17 @@ scsi_system_settings_t *ZuluSCSISettings::initSystem(const char *presetName, boo
     {
         cfgSys.controlBoardDisplaySize = stringToControlBoardDisplaySize(displaySize);
     }
+
+    long textScrollRate = log_ini_getl("SCSI", "ControlBoardTextScrollRate", cfgSys.controlBoardTextScrollRate, CONFIGFILE, log_settings);
+    if (textScrollRate < 1)
+    {
+        textScrollRate = 1;
+    }
+    else if (textScrollRate > 10)
+    {
+        textScrollRate = 10;
+    }
+    cfgSys.controlBoardTextScrollRate = textScrollRate;
 
     cfgSys.useFATAllocSize = log_ini_getbool("SCSI", "UseFATAllocSize", cfgSys.useFATAllocSize, CONFIGFILE, log_settings);
     cfgSys.enableCDAudio = log_ini_getbool("SCSI", "EnableCDAudio", cfgSys.enableCDAudio, CONFIGFILE, log_settings);

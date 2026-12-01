@@ -22,26 +22,26 @@
 #if defined(CONTROL_BOARD)
 
 #include "InfoPage2Screen.h"
+#include "DeviceScreen.h"
 #include "ZuluSCSI_log.h"
 
 void InfoPage2Screen::init(int index)
 {
-  Screen::init(index);
-
-  _scsiId = index;
+  InfoPageScreen::init(index);
 
   // Init the scroller
   initScrollers(2);
 
   if (isCompact())
   {
-    setupScroller(0, COMPACT_VALUE_X, 8, COMPACT_COLUMN_X - COMPACT_VALUE_X, 8, 1);
-    setupScroller(1, COMPACT_VALUE_X, 24, COMPACT_COLUMN_X - COMPACT_VALUE_X, 8, 1);
+    // The product ID has the whole top row, the serial is beside the page number's down arrow
+    setupScroller(0, COMPACT_VALUE_X, 0, _display->width() - COMPACT_VALUE_X, 8, 1);
+    setupScroller(1, COMPACT_VALUE_X, 24, pageNumberX() - COMPACT_VALUE_X, 8, 1);
   }
   else
   {
-    setupScroller(0, 52, 26, 88, 8, 1);
-    setupScroller(1, 52, 46, 88, 8, 1);
+    setupScroller(0, 52, 16, _display->width() - 52, 8, 1);
+    setupScroller(1, 52, 46, pageNumberX() - 52, 8, 1);
   }
 
   // Set the scroller text
@@ -58,46 +58,17 @@ void InfoPage2Screen::draw()
     return;
   }
 
-  _display->setCursor(0,0);
   DeviceMap &map = g_devices[_scsiId];
-  if (map.NavObjectType == NAV_OBJECT_CUE || map.NavObjectType == NAV_OBJECT_CUE_SIMPLE)
-  {
-    _display->print(F("Info (3/3)"));
-  }
-  else
-  {
-    _display->print(F("Info (2/3)"));
-  }
-  
-  _iconX = _display->width();
+  drawPageHeader();
 
- 
+  // Row 16 value is the product ID scroller
+  _display->setCursor(0,16);
+  _display->print(F("ProdId:"));
 
-  _display->setTextSize(2);
-  printNumberFromTheRight(_scsiId, 6, 0);
-  _display->setTextSize(1);
-
-  const uint8_t *deviceIcon = getIconForType(map.DeviceType, true);
-  drawIconFromRight(deviceIcon, 6, 0);
-
-    if (map.IsRaw)
-    {
-      drawIconFromRight(icon_raw, 0, 0);
-    }
-    if (map.IsRom)
-    {
-      drawIconFromRight(icon_rom, 0, 0);
-    }
-
-    _display->drawLine(0,10,_iconX+11,10, 1);
-
-  _display->setCursor(0,16);             
+  _display->setCursor(0,26);
   _display->print(F("Vendor:"));
-  _display->setCursor(52,16);       
-  _display->print(map.Vendor);    
-
-  _display->setCursor(0,26);             
-  _display->print(F("ProdId:")); 
+  _display->setCursor(52,26);
+  _display->print(map.Vendor);
 
   _display->setCursor(0,36);             
   _display->print(F("Rev:"));
@@ -111,66 +82,36 @@ void InfoPage2Screen::draw()
   _display->print(F("Quirks:"));
   _display->setCursor(52,56);
   _display->print(map.Quirks);
+
+  drawPageNumber();
 }
 
 void InfoPage2Screen::drawCompact()
 {
   DeviceMap &map = g_devices[_scsiId];
 
+  // Row 0 value is the product ID scroller
   _display->setCursor(0, 0);
-  _display->print(F("Vendor:"));
-  _display->setCursor(COMPACT_VALUE_X, 0);
-  _display->print(map.Vendor);
-
-  _display->setCursor(0, 8);
   _display->print(F("ProdId:"));
 
-  // Revision is at most 4 characters, so it shares a row with the quirks,
-  // which leaves room for three digit quirks before the ID column
+  _display->setCursor(0, 8);
+  _display->print(F("Vendor:"));
+  _display->setCursor(COMPACT_VALUE_X, 8);
+  _display->print(map.Vendor);
+
+  // Revision is at most 4 characters, so it shares a row with the quirks, which is also the
+  // page number's row, so the label is shortened to leave room for three digits before it
   _display->setCursor(0, 16);
   _display->print(F("Rev:"));
   _display->print(map.Revision);
   _display->setCursor(52, 16);
-  _display->print(F("Quirks:"));
+  _display->print(F("Quirk:"));
   _display->print(map.Quirks);
 
   _display->setCursor(0, 24);
   _display->print(F("Serial:"));
 
-  drawCompactIdColumn(_scsiId, getIconForType(map.DeviceType, true));
-}
-
-void InfoPage2Screen::shortUserPress()
-{
-  changeScreen(SCREEN_MAIN, SCREEN_ID_NO_PREVIOUS);
-}
-
-void InfoPage2Screen::rotaryChange(int direction)
-{
-  DeviceMap &map = g_devices[_scsiId];
-
-  if (direction == 1)
-  {
-    if (map.NavObjectType == NAV_OBJECT_CUE || map.NavObjectType == NAV_OBJECT_CUE_SIMPLE)
-    {
-      changeScreen(SCREEN_INFO, _scsiId);
-    }
-    else
-    {
-      changeScreen(SCREEN_INFO_PAGE3, _scsiId);
-    }
-  }
-  else if (direction == -1)
-  {
-    if (map.NavObjectType == NAV_OBJECT_CUE || map.NavObjectType == NAV_OBJECT_CUE_SIMPLE)
-    {
-      changeScreen(SCREEN_INFO_PAGE4, _scsiId); 
-    }
-    else
-    {
-      changeScreen(SCREEN_INFO, _scsiId); 
-    }
-  }
+  drawPageNumber();
 }
 
 #endif

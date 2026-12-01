@@ -467,21 +467,37 @@ Main Screen
 
 (TODO: update image)
 
-This screen displays an overview of the SCSI devices.
+This screen, the SCSI Map, displays an overview of the SCSI devices. The control board UI follows the same layout and navigation as the ZuluControl board.
 
-Top righr will show an SD card icon. (if the card is removed, the icon will have a little cross in it)
+Top right will show an SD card icon. (if the card is removed, the icon will have a little cross in it)
+
+Only the active devices are listed, in order, so there are no gaps for unused SCSI IDs. The title shows the page, e.g. `SCSI Map (1/2)` when there are more than 8 active devices, which a wide (16 ID) board can have. On a 128x32 display there is no title: in the column under the SD card an arrow points right when there are devices after the first 8, and left once the selection has moved on to them.
+
+An inverted `D` under the SD card (beside it on a 128x64 display) shows debug logging is on.
 
 Each item displays:
 - The SCSI ID
-- An empty circle represents nothing is loaded, a solid circle represents a loaded image
-- If an image is loaded, the type is displayed as an icon. e.g. ID 0 is a CD, IDs 1-3 and 5 are Hard Drives, and ID 6 is a Magneto-optical Disk in the picture above
-- If the image is stored in the ZuluSCSI's ROM, then chip icon is displayed (ID 6 in the picture above)
+- A solid circle when media is loaded, a half filled circle when the media is ejected
+- The device type as an icon, or the eject symbol when the media is ejected
+- If the image is stored in the ZuluSCSI's ROM, then chip icon is displayed, an `R` is displayed for a raw device
 
-Turning the `rotary wheel` will select a loaded image (a little arrow will be visible next to the image, in the above picture it's on ID 0)
+Turning the `rotary wheel` will select a device (a little arrow will be visible next to it)
 
-If a device is not browsable and the `eject` button is pressed trying to browse it, the following pop up will be displayed:
+Clicking `user` goes straight to the browser for the selected device. If a device is not browsable, the following pop up will be displayed:
 
 ![WarningBrowseNotSupported](https://github.com/user-attachments/assets/14f0b488-361d-4831-b198-d0b588976bd0)
+
+Clicking `eject` asks before ejecting a removable device: an `Eject?` menu with `Eject` and `Cancel`, or when the media is already ejected an `Insert?` menu with `Insert` and `Cancel`. Pressing `eject` a second time ejects, or inserts. A long click on `eject` ejects without asking.
+
+At startup the control board shows the Info screen for the first removable device (CD-ROM, MO, floppy, Zip, removable or tape), or the SCSI Map when there are none. When the SD card is removed or inserted, a message is displayed and then it goes back to that screen.
+
+Menus
+-----
+Menus open on top of the screen: turning the `rotary dial` moves the arrow, clicking the `rotary button` selects the item, and `user` closes the menu. `eject` also closes a menu, except the `Eject?` and `Insert?` menus where it selects `Eject` or `Insert`.
+
+When a menu has more items than fit, its box has no line along the bottom, and its title scrolls off the top with the items, taking the line along the top with it to make room for another item. Once the last items are reached the line along the bottom comes back, with the last three items on a 128x32 display. The title comes back when the first item is selected. An up arrow on the right of the top line shows there is more above, and a down arrow on the right of the bottom line shows there are more items below. The settings screen scrolls the same way.
+
+A long click on the `rotary button` re-initializes the display on any screen, in case it gets garbled.
 
 
 Info Screen
@@ -491,38 +507,37 @@ Clicking the `rotary button` will display info about the selected device:
 ![Info](https://github.com/user-attachments/assets/4d8be5b4-379b-4d89-b3a5-928d1a66fbd3)
 
 The following is on the screen:
-- The type of the image is displayed as an icon, and the SCSI ID is in the top right.
-- The file name (it scrolls if it's too long for the display)
-- the folder name (it scrolls if it's too long for the display)
-- Whether it can be browsed
-- The filesize of the image
+- The file name in double size text, and again in normal size text on the next line, which has room for more of it. Both lines start at the same character. If the name is too long for the double size line, both lines move along together a character at a time and the name comes round in a loop, with the device's SCSI ID and icon on the double size line between its end and its start.
+- `[Ejected]` when the media is ejected, `BinCue` for a bin/cue image
+- An inverted `DBG` at the start of the normal size line of the name when debug logging is on
+- An action bar along the bottom: `Browse`, `Ejt` to eject (or `Ins` to insert when ejected), `Info`, `Map`, and last a menu icon (three lines) that opens the menu, the same as `user`. Only the actions the device supports are shown.
 
-Pressing the `User` button will return to the Main Screen
+Turning the `rotary dial` moves the selection (shown inverted) along the action bar and clicking the `rotary button` does the action. `Map` returns to the SCSI Map and `Info` opens the info pages. A name that is too long also moves one character for each click of the dial, in the direction it is turned, and doesn't move on its own again until a second after the dial stops.
 
-Browser Type Screen
--------------------
+Clicking `user` opens the menu: `Browse`, `Map`, `Info`, `Close`, `Screensaver` (starts the screen saver now) and `Settings`.
+
+Clicking `eject` asks before ejecting, or inserting when the media is ejected, the same as on the SCSI Map.
+
+`Info` on the action bar or in the menu shows pages with the folder of the image, its size and the device type, the inquiry data (vendor, product, revision, serial and quirks), the geometry and image style, and for bin/cue images the cue file, number of tracks and sizes. Turning the `rotary dial` moves between these pages, any button returns to the Info screen. The first page has `Page 1/n` along the bottom between a left and a right arrow, with the SCSI ID and device icon on the right. The other pages show `p/n` on the right of the third line, between an up and a down arrow.
+
+Browse Type
+-----------
 Depending on the way images are set up for browsing, some styles can have different browse modes.
 If images are set up in config, either as:
 - An ImgDir path is specified
 - Use the standard folder naming of Device Type / SCSI ID. e.g.  CD0 for cd images for SCSI ID 0
 
-Then the browsing type can be selected. To do this, long-press the `eject` button
+Then the browsing type can be selected from `Browse Type` in the browse menu (click `user` in a browser). It is only offered when the device has folders or categories.
 
-Other image browsing modes, i.e. `IMGx` and naming file with the Device Type / SCSI ID prefix e.g. CD0 cannot access the browser type screen or use categories
+Other image browsing modes, i.e. `IMGx` and naming file with the Device Type / SCSI ID prefix e.g. CD0 cannot use browse types or categories
 
-![BrowserType](https://github.com/user-attachments/assets/c6b3a59b-1f2b-42bd-8a88-9944fe68d10e)
+`Folders` is the Folder-based Browser, which displays files and folders just like the structure on the SD card
 
-The first option is for the Folder-based Browser, which displays files and folders just like the structure on the SD card
+`Flat` is the Flat Browser, which flattens all files into a single list, removing the need to go into and out of folders
 
-The second option is for the Flat Browser, which flattens all files into a single list, removing the need to go into and out of folders (folder names are still displayed)
+The remaining options are also Flat browser-based, but perform filtering based on the category (see category section). The number of images is shown after each option.
 
-The remaining options are also Flat browser-based, but perform filtering based on the category (see category section)
-
-Clicking either the `eject` or `rotary button` will go to the browser screen
-
-Clicking `user` will return to the main menu
-
-NOTE: The selected browse type is remembered for each SCSI ID. So, going to the browsing screen directly from the main menu will use the last selected browser type
+NOTE: The selected browse type is remembered for each SCSI ID. So, going to the browsing screen directly from the SCSI Map will use the last selected browser type
 
 Folder-based Browser
 --------------------
@@ -530,18 +545,20 @@ Folder-based Browser
 
 The following is on the screen:
 - The type of the image is displayed as an icon, and the SCSI ID is in the top right.
+- The scroll step after the title when it is more than 1, e.g. `Browse x10`
 - The file/folder name (it scrolls if it's too long for the display)
 - the folder name (it scrolls if it's too long for the display)
-- The filesize of the image
-- The type (File or Folder) and which item number and total it is in this folder
+- The filesize of the image, or `Dir` for a folder
+- Which item number and total it is in this folder
 
-Turning the `rotary dial` with select files and folders, the last item in the list for nested folders is a folder called ".." which, if selected, goes back a folder
+Turning the `rotary dial` will select files and folders, the last item in the list for nested folders is a folder called ".." which, if selected, goes back a folder.
+Where the list wraps around there is a `Back to Device Screen` entry, which also shows how many there are, and along the bottom the number of the last one after a left arrow and the number of the first, 1, before a right arrow. With a scroll step of 10 or 50, the dial stops on that entry rather than skipping past it, and from that entry turning left always goes to the last one and turning right to the first. Opening the browser never starts on this entry, it starts on the first image instead.
 
-Clicking either the `eject` or `rotary button` on a folder will go to the browser screen
+Clicking the `rotary button` on a file loads the image and returns to the Info screen, on a folder it goes into the folder, and on `Back to Device Screen` it returns to the Info screen
 
-Clicking either the `eject`  on a file will load the image
+Clicking `eject` resets a scroll step of 10 or 50 back to 1, otherwise it returns to the Info screen
 
-Clicking `user` or long-pressing the `rotary button` in a nested folder will go back a directory, in the root folder, it will return to the main menu
+Clicking `user` opens the browse menu: `Select` (same as the `rotary button`), `Scroll 1`, `Scroll 10` or `Scroll 50` to set how far each turn of the dial moves, `Close`, `Map`, `Device` (back to the Info screen) and `Browse Type`. Scroll steps larger than the number of images are not offered.
 
 During image loading, the following pop up will be displayed:
 
@@ -549,15 +566,26 @@ During image loading, the following pop up will be displayed:
 
 Flat Browser
 ------------
-The flat browser is very similar to the Folder Browser, but without:
-- any of the folders displayed as selectable items
-- the .. folder
+The flat browser lists the images without any folders to go into, and so without the .. folder.
 
-Turning the `rotary dial` with select files
+The following is on the screen:
+- The title, with the scroll step after it when it is more than 1, e.g. `Browse x10` (128x64 displays)
+- The image name, laid out like the Info screen: in double size text, and again in normal size text on the next line starting at the same character. If the name is too long for the double size line, both lines move along together and the name comes round in a loop, with a gap between its end and its start.
+- `BinCue` for a bin/cue image (128x64 displays)
+- The filesize of the image on the left of the bottom line, and which item number and total it is on the right. On 128x32 displays the scroll step goes in front of the item number, e.g. `x10 1 of 5`.
 
-Clicking  `eject` will load the image
+The controls are the same as the Folder-based Browser
 
-Clicking `user` will return to the main menu
+Settings
+--------
+A long click on `user` on the SCSI Map, or `Settings` in the Info screen's menu, opens the settings. Turning the `rotary dial` selects a row, clicking the `rotary button` opens a menu of the choices for that row, and `user` or `eject` goes back to where the settings were opened from: the Info screen of that device, or the SCSI Map.
+- `Scroll` - how far each turn of the dial moves in the browsers: 1, 10 or 50
+- `Text scroll` - how many characters at a time a long image name moves on the Info screen and in the flat browser: 1 to 5, until the next reboot (`ControlBoardTextScrollRate` sets the default)
+- `Saver` - the screen saver style, until the next reboot (`ControlBoardScreenSaverStyle` sets the default)
+- `Debug log` and `SD log` - turn debug logging and logging to the SD card on or off
+- `Reboot`, `Mass SD Mode` and `Mass Image Mode` - reboot normally, or into USB mass storage of the SD card or of the images, after confirming
+- `About` - the firmware version
+- `Close` - goes back, the same as `user` or `eject`
 
 Categories
 ----------
@@ -592,7 +620,7 @@ The letters in the {} brackets represent which categories each file belongs to. 
     Drums 1 {d}.iso - is in the drums category
     Various Samples {dsvg}.iso - is in all 4 categories
 
-So if you go to the Browser Type screen and select 'cat: drums', then the following 3 files would be browsable:
+So if you open the Browse Type menu and select 'Drums', then the following 3 files would be browsable:
 
     Drums 1 {d}.iso
     Drums 2 {d}.iso
@@ -600,30 +628,42 @@ So if you go to the Browser Type screen and select 'cat: drums', then the follow
 
 Controls Summary
 --------------
-Main Screen:
+Any screen:
+- long click on the `rotary button` - re-initializes the display
+
+SCSI Map:
 - turning the `rotary dial` will select a SCSI device
-- click on `eject` - this loads the browser screen
 - click on the `rotary button` - this goes to the info screen
-- long click on `User` - this will display the splash screen (same as on boot)
-- long click on `eject` - this loads the browser type screen
+- click on `user` - this loads the browser screen
+- click on `eject` - asks to eject, click `eject` again to eject (or to insert when the media is ejected)
+- long click on `eject` - ejects without asking
+- long click on `user` - this opens the settings
 
 Info Screen:
-- click on `user` - returns to main screen
+- turning the `rotary dial` will select `Browse`, `Ejt` or `Ins`, `Info` (the info pages), `Map` and the menu icon
+- click on the `rotary button` - does the selected action
+- click on `user` - opens the menu
+- click on `eject` - asks to eject, click `eject` again to eject (or to insert when the media is ejected)
 
-Browse Type Screen:
-- click on `user` - returns to main screen
-- click on `eject` or `rotary button` - go to the selected Browser screen
+Info Pages:
+- turning the `rotary dial` will go to the next page
+- click on any button - returns to the info screen
 
-Browser Screen (Folder Mode):
+Browser Screen (Folder and Flat Mode):
 - turning the `rotary dial` will select a folder or file
-- click on `user` in a nested folder will go back a directory, in the root folder it will return to the main menu
-- click on `eject` or `rotary button` on the folder to navigate into that folder
-- click on `eject` on a file to load the image
+- click on the `rotary button` - loads the image, or navigates into the folder
+- click on `user` - opens the browse menu
+- click on `eject` - resets the scroll step, or returns to the info screen
 
-Browser Screen (Flat  Mode):
-- turning the `rotary dial` will select a file
-- click on `user` - returns to main screen
-- click on `eject` on a file to load the image
+Settings:
+- turning the `rotary dial` will select a setting
+- click on the `rotary button` - opens the choices for the setting
+- click on `user` or `eject` - goes back to the Info screen or SCSI Map it was opened from
+
+Menus:
+- turning the `rotary dial` will select an item
+- click on the `rotary button` - selects the item
+- click on `user` or `eject` - closes the menu (`eject` selects `Eject` in the `Eject?` menu, `Insert` in the `Insert?` menu)
 
 No SD screen:
 - This screen has no controls.
@@ -638,7 +678,7 @@ and will the go to the scanning screen:
 
 ![scanning](https://github.com/user-attachments/assets/15f79ace-d881-479d-8023-f11c0efac276)
 
-A circle with an X through it is the SCSI ID currently being scanned
+A circle with an X through it is the SCSI ID currently being scanned, or an inverted `DBG` when debug logging is on. The SCSI IDs are shown in hex, so on a wide (16 ID) board IDs 10 to 15 are `A` to `F`, and the screen shows IDs 8 to `F` while those are being scanned.
 
 Question marks are SCSI IDs which have no been checked yet
 
@@ -668,17 +708,20 @@ Control Board Config
 
 - `ControlBoardDisplaySize` - Size of the SSD1306 OLED display, either `128x64` (default) or `128x32`. The 128x32 size uses compact versions of all the screens. The size is read when the control board starts, so a change needs a reboot
 
+- `ControlBoardTextScrollRate` - How many characters at a time a long image name moves on the control board's Info screen and flat browser, from 1 (default) to 10. It can also be changed from the settings screen until the next reboot
+
 - `ControlBoardScreenSaverTimeSec` - Sets the seconds before the screen savers starts. 0 means screen saver is disabled
 
 - `ControlBoardScreenSaverStyle` - There are several screen savers, each ones uses more resources, so if you see a performance drop try a lower numbered one:
 
 - 0 - Random selection (each time the screen saver starts, a random one will be selected)
-- 1 - Blank screen
+- 1 - Blank screen. This is the default
 - 2 - DVD Style Random ZuluSCSI logo
 - 3 - DVD Style Bouncing ZuluSCSI logo
 - 4 - Horizontal Scrolling Icons
 - 5 - Vertical Raining Icons
 - 6 - Light speed
+- 7 - Image, the name of the image loaded on the device being shown bounces around, moving along as it goes. On the SCSI Map the ZuluSCSI logo bounces instead
 
 
 ZuluControl-firmware

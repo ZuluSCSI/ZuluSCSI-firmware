@@ -50,10 +50,10 @@ PROCESS_DIR_ITEM_RESULT ItemByIndexSDNavigator::ProcessDirectoryItem(const char 
     {
         _navObjectType = navObjectType;
         _size = size;
-        _filename = filename;
-        _cueFilename = cueFilename;
-        
-        return PROCESS_DIR_ITEM_RESULT_STOP_PROCESSING;    
+        copyResult(_filenameOut, _filenameLen, filename);
+        copyResult(_cueFilenameOut, MAX_FILE_PATH, cueFilename);
+
+        return PROCESS_DIR_ITEM_RESULT_STOP_PROCESSING;
     }
 
     _counter++;
@@ -65,11 +65,13 @@ bool ItemByIndexSDNavigator::GetObjectByIndex(const char *dirname, int index, ch
     _counter = 0;
     _index = index;
     _hasSubDirs = false;
+    _filenameOut = filename;
+    _filenameLen = buflen;
+    _cueFilenameOut = cueFilename;
 
-    if (WalkDirectory(dirname, false, false, true) != WALK_DIR_ITEM_RESULT_FAIL)
+    // Only stops once the item was found
+    if (WalkDirectory(dirname, false, false, true) == WALK_DIR_ITEM_RESULT_STOP_PROCESSING)
     {
-        strcpy(filename, _filename);
-        strcpy(cueFilename, _cueFilename);
         navObjectType = _navObjectType;
         size = _size;
         return true;
@@ -149,9 +151,9 @@ PROCESS_DIR_ITEM_RESULT PrefixFileByIndexSDNavigator::ProcessDirectoryItem(const
         if (_counter == _index)
         {
             _size = size;
-            _filename = filename;
+            copyResult(_filenameOut, _filenameLen, filename);
 
-            return PROCESS_DIR_ITEM_RESULT_STOP_PROCESSING;    
+            return PROCESS_DIR_ITEM_RESULT_STOP_PROCESSING;
         }
 
         _counter++;
@@ -165,10 +167,12 @@ bool PrefixFileByIndexSDNavigator::GetFileByIndex(const char *prefix, int index,
     _index = index;
     _hasSubDirs = false;
     _prefix = prefix;
-    
-    if (WalkDirectory("/", false, false, false) != WALK_DIR_ITEM_RESULT_FAIL)
+    _filenameOut = buf;
+    _filenameLen = buflen;
+
+    // Only stops once the file was found
+    if (WalkDirectory("/", false, false, false) == WALK_DIR_ITEM_RESULT_STOP_PROCESSING)
     {
-        strcpy(buf, _filename);
         size = _size;
         return true;
     }
@@ -183,12 +187,11 @@ PROCESS_DIR_ITEM_RESULT FileByIndexRecursiveSDNavigator::ProcessDirectoryItem(co
     if (_counter == _index)
     {
         _size = size;
-        _filename = filename;
-        _path = path;
-
-        _cueFilename = cueFilename;
+        copyResult(_filenameOut, _bufLen, filename);
+        copyResult(_pathOut, _bufLen, path);
+        copyResult(_cueFilenameOut, MAX_FILE_PATH, cueFilename);
         _navObjectType = navObjectType;
-        return PROCESS_DIR_ITEM_RESULT_STOP_PROCESSING;    
+        return PROCESS_DIR_ITEM_RESULT_STOP_PROCESSING;
     }
 
     _counter++;
@@ -200,14 +203,15 @@ bool FileByIndexRecursiveSDNavigator::GetObjectByIndexRecursive(const char *dirn
     _counter = 0;
     _index = index;
     _hasSubDirs = false;
+    _filenameOut = filename;
+    _pathOut = path;
+    _bufLen = buflen;
+    _cueFilenameOut = cueFilename;
 
-    if (WalkDirectory(dirname, true, false, true) != WALK_DIR_ITEM_RESULT_FAIL)
+    // Only stops once the item was found
+    if (WalkDirectory(dirname, true, false, true) == WALK_DIR_ITEM_RESULT_STOP_PROCESSING)
     {
-        strcpy(filename, _filename);
-        strcpy(path, _path);
-        strcpy(cueFilename, _cueFilename);
         navObjectType = _navObjectType;
-
         size = _size;
         return true;
     }

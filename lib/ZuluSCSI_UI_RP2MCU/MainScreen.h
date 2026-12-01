@@ -26,6 +26,9 @@
 
 #include "Screen.h"
 
+#define DEBUG_MARK_WIDTH 7    // the inverted D shown while debug logging is on
+#define DEBUG_MARK_HEIGHT 9
+
 class MainScreen : public Screen
 {
 public:
@@ -53,10 +56,17 @@ public:
 private:
     int _selectedDevice;
     DeviceMap *_deviceMap;
-    
-    void drawSCSIItem(int x, int y, int index);
 
-    void drawCompact(int deviceOffset);
+    // Active devices fill the grid in order with no gaps for unused IDs,
+    // so the page is worked out from the selected device's position in this list
+    int _activeDevices[S2S_MAX_TARGETS];
+    int _activeCount;
+    void findActiveDevices();
+
+    void drawSCSIItem(int x, int y, int index);
+    void drawDebugMark(int x, int y);
+
+    void drawCompact(int firstRank, int page, int totalPages);
     void drawCompactSCSIItem(int x, int y, int index);
 };
 

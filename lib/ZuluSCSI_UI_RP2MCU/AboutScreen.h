@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2025 Guy Taylor
+ * ZuluSCSI™ - Copyright (c) 2026 Rabbit Hole Computing™
  *
  * ZuluSCSI™ firmware is licensed under the GPL version 3 or any later version.
  *
@@ -12,42 +12,40 @@
  *
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 **/
+
+// Logo and firmware version, reached from the Settings screen.
+// Any button or rotary turn returns to Settings.
 
 #if defined(CONTROL_BOARD)
 
-#ifndef BROWSETYPESCREEN_H
-#define BROWSETYPESCREEN_H
+#ifndef ABOUTSCREEN_H
+#define ABOUTSCREEN_H
 
-#include "ScreenList.h"
+#include "Screen.h"
 
-class BrowseTypeScreen : public ScreenList
+class AboutScreen : public Screen
 {
 public:
-    BrowseTypeScreen(Adafruit_SSD1306 *display) : ScreenList(display) {}
+    AboutScreen(Adafruit_SSD1306 *display) : Screen(display) {}
 
-    SCREEN_TYPE screenType() { return SCREEN_BROWSE_TYPE; }
+    SCREEN_TYPE screenType() { return SCREEN_ABOUT; }
 
     void init(int index);
     void draw();
 
-    //void rotaryChange(int direction);
     void shortRotaryPress();
     void shortUserPress();
     void shortEjectPress();
+    void rotaryChange(int direction);
 
 private:
-    int _scsiId;
-    DeviceMap *_deviceMap;
-
-    bool _showFolder;
-
-    void drawItem(int x, int y, int index);
+    void dismiss();
 };
 
 #endif

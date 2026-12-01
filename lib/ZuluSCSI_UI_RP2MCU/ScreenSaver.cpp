@@ -55,10 +55,8 @@ bool dirY = true;
 
 #ifdef ENABLE_LIGHTSPEED_SCREEN_SAVERS
 #define MAX_OBJECT_MANY 32
-#define TOTAL_SCREEN_SAVER 6
 #else
 #define MAX_OBJECT_MANY 8
-#define TOTAL_SCREEN_SAVER 5
 #endif
 
 #define MAX_OBJECT_FEW 8
@@ -69,9 +67,25 @@ bool sA[MAX_OBJECT_MANY]; // Active?
 Vec2D vectors[MAX_OBJECT_MANY]; // direction
 Vec2D points[MAX_OBJECT_MANY]; // position
 
-#else // !ENABLE_HIGHER_LOAD_SCREEN_SAVERS
-#define TOTAL_SCREEN_SAVER 3
 #endif // ENABLE_HIGHER_LOAD_SCREEN_SAVERS
+
+// Random picks any style but random itself
+#define TOTAL_SCREEN_SAVER (SCREENSAVER_STYLE_COUNT - 1)
+
+// SCREENSAVER_BOUNCING_IMAGE: the name in double size text, a window of it at a time that moves
+// along the name a pixel each frame, round in a loop
+#define IMAGE_TEXT_SIZE 2
+#define IMAGE_CHAR_W (6 * IMAGE_TEXT_SIZE)
+#define IMAGE_CHAR_H (8 * IMAGE_TEXT_SIZE)
+#define IMAGE_WINDOW_CHARS 7
+#define IMAGE_LOOP_GAP 3          // blank characters between the end of the name and its start
+#define IMAGE_FRAME_MS 40
+#define IMAGE_BOUNCE_FRAMES 5     // a pixel of bounce every 200 ms, as fast as the bouncing logo
+
+// The device whose image bounces, -1 for the logo
+static int s_saverDevice = -1;
+static int s_imagePixel = 0;
+static int s_imageFrame = 0;
 
 
 const uint8_t *GetIconByIndex(int index)
@@ -115,6 +129,132 @@ const uint8_t *GetIconByIndex(int index)
     return icon_cd;
 }
 
+// The device of the screen the saver started on, or -1 on the SCSI map and the other screens
+static int screenSaverDevice()
+{
+    if (g_activeScreen == NULL)
+    {
+        return -1;
+    }
+    switch (g_activeScreen->screenType())
+    {
+        case SCREEN_INFO:
+        case SCREEN_INFO_PAGE1:
+        case SCREEN_INFO_PAGE2:
+        case SCREEN_INFO_PAGE3:
+        case SCREEN_INFO_PAGE4:
+        case SCREEN_BROWSE:
+        case SCREEN_BROWSE_FLAT:
+        {
+            int id = g_activeScreen->getOriginalIndex();
+            if (id >= 0 && id < S2S_MAX_TARGETS && g_devices[id].Active)
+            {
+                return id;
+            }
+            break;
+        }
+        default:
+            break;
+    }
+    return -1;
+}
+
+static void drawBouncingLogo(int width, int height)
+{
+    const int maxX = width - 66;
+    const int maxY = height - 34;
+    scrX += dirX?1:-1;
+    scrY += dirY?1:-1;
+    if (scrX > maxX  || scrX<1)
+    {
+        dirX = !dirX;
+    }
+    if (scrY > maxY  || scrY<1)
+    {
+        dirY = !dirY;
+    }
+    if (maxY < 1)
+    {
+        // The logo fills the height of a 128x32 display, only bounce sideways
+        scrY = 0;
+    }
+    g_display->drawBitmap(scrX,scrY, icon_zuluscsi_mini,64,31 , WHITE);
+}
+
+static void drawBouncingImage(int width, int height)
+{
+    DeviceMap &map = g_devices[s_saverDevice];
+    const char *name = map.LoadedObject[0] != '\0' ? map.LoadedObject : "(no image)";
+    int len = strlen(name);
+    bool moves = len > IMAGE_WINDOW_CHARS;
+
+    // Without the last character's blank column
+    int windowW = (moves ? IMAGE_WINDOW_CHARS : len) * IMAGE_CHAR_W - IMAGE_TEXT_SIZE;
+    int maxX = width - windowW;
+    int maxY = height - IMAGE_CHAR_H;
+
+    if (++s_imageFrame >= IMAGE_BOUNCE_FRAMES)
+    {
+        s_imageFrame = 0;
+        scrX += dirX ? 1 : -1;
+        scrY += dirY ? 1 : -1;
+    }
+    if (scrX >= maxX)
+    {
+        scrX = maxX;
+        dirX = false;
+    }
+    else if (scrX <= 0)
+    {
+        scrX = 0;
+        dirX = true;
+    }
+    if (scrY >= maxY)
+    {
+        scrY = maxY;
+        dirY = false;
+    }
+    else if (scrY <= 0)
+    {
+        scrY = 0;
+        dirY = true;
+    }
+
+    char text[IMAGE_WINDOW_CHARS + 2];
+    int shift = 0;
+    if (moves)
+    {
+        // One character more than the window, as two are partly in it while it moves along
+        int period = len + IMAGE_LOOP_GAP;
+        s_imagePixel = (s_imagePixel + 1) % (period * IMAGE_CHAR_W);
+        int first = s_imagePixel / IMAGE_CHAR_W;
+        shift = s_imagePixel % IMAGE_CHAR_W;
+        for (int i = 0; i <= IMAGE_WINDOW_CHARS; i++)
+        {
+            int pos = (first + i) % period;
+            text[i] = pos < len ? name[pos] : ' ';
+        }
+        text[IMAGE_WINDOW_CHARS + 1] = '\0';
+    }
+    else
+    {
+        strcpy(text, name);
+    }
+
+    g_display->setTextSize(IMAGE_TEXT_SIZE);
+    g_display->setTextColor(WHITE);
+    g_display->setCursor(scrX - shift, scrY);
+    g_display->print(text);
+    g_display->setTextSize(1);
+
+    if (moves)
+    {
+        // Only the window shows
+        g_display->fillRect(scrX - IMAGE_CHAR_W, scrY, IMAGE_CHAR_W, IMAGE_CHAR_H, BLACK);
+        g_display->fillRect(scrX + windowW, scrY, IMAGE_CHAR_W + 1, IMAGE_CHAR_H, BLACK);
+    }
+}
+
 void drawScreenSaver()
 {
     if (millis() > nextScreenSaverChange)
@@ -138,24 +278,19 @@ void drawScreenSaver()
                 }
                 case SCREENSAVER_BOUNCING_DVDSTYLE_LOGO:
                 {
-                    const int maxX = width - 66;
-                    const int maxY = height - 34;
-                    scrX += dirX?1:-1;
-                    scrY += dirY?1:-1;
-                    if (scrX > maxX  || scrX<1)
+                    drawBouncingLogo(width, height);
+                    break;
+                }
+                case SCREENSAVER_BOUNCING_IMAGE:
+                {
+                    if (s_saverDevice >= 0)
                     {
-                        dirX = !dirX;
+                        drawBouncingImage(width, height);
                     }
-                    if (scrY > maxY  || scrY<1)
+                    else
                     {
-                        dirY = !dirY;
+                        drawBouncingLogo(width, height);
                     }
-                    if (maxY < 1)
-                    {
-                        // The logo fills the height of a 128x32 display, only bounce sideways
-                        scrY = 0;
-                    }
-                    g_display->drawBitmap(scrX,scrY, icon_zuluscsi_mini,64,31 , WHITE);
                     break;
                 }
 #ifdef ENABLE_HIGHER_LOAD_SCREEN_SAVERS
@@ -323,6 +458,10 @@ void drawScreenSaver()
                 delay = 200;
                 break;
 
+            case SCREENSAVER_BOUNCING_IMAGE:
+                delay = s_saverDevice >= 0 ? IMAGE_FRAME_MS : 200;
+                break;
+
 #ifdef ENABLE_HIGHER_LOAD_SCREEN_SAVERS
             case SCREENSAVER_HORIZONTAL_SCROLLING_ICONS:
             case SCREENSAVER_VERTICAL_RAINING_ICONS:
@@ -357,6 +496,11 @@ void enterScreenSaver()
         currentSelection = random(TOTAL_SCREEN_SAVER)+1;
     }
 
+    // The image saver shows the device of the screen it started on
+    s_saverDevice = screenSaverDevice();
+    s_imagePixel = 0;
+    s_imageFrame = 0;
+
     enableScreen(currentSelection != SCREENSAVER_BLANK);
     
     nextScreenSaverChange = 0;
@@ -371,9 +515,38 @@ void exitScreenSaver()
     }
 }
 
+static bool screenSaverRequested = false;
+
+void requestScreenSaverNow()
+{
+    screenSaverRequested = true;
+}
+
 void screenSaverLoop()
 {
     scsi_system_settings_t *cfg = g_scsi_settings.getSystem();
+
+    // Started from a menu: wait for a loop without input, the press that chose it counts as input
+    if (screenSaverRequested && !g_userInputDetected)
+    {
+        screenSaverRequested = false;
+        if (!g_screenSaverActive)
+        {
+            g_screenSaverActive = true;
+            screenSaverTimerStarted = false;
+            enterScreenSaver();
+        }
+        return;
+    }
+
+    // Exit on input even when the idle timer is disabled, as the saver may have been started from a menu
+    if (g_screenSaverActive && g_userInputDetected && cfg->controlBoardScreenSaverTimeSec == 0)
+    {
+        g_screenSaverActive = false;
+        exitScreenSaver();
+        return;
+    }
+
     if (g_systemMode == SYSTEM_NORMAL && cfg->controlBoardScreenSaverTimeSec > 0)
     {
         if (!g_screenSaverActive)

@@ -264,7 +264,7 @@ static bool splashScreenPoll()
                     case SYSTEM_NORMAL:
                         if (g_romdrive_active)
                         {
-                            changeScreen(SCREEN_MAIN, SCREEN_ID_NO_PREVIOUS);
+                            showDefaultScreen();
                             g_activeScreen->tick();
                         }
                         else
@@ -286,14 +286,14 @@ static bool splashScreenPoll()
             }
             else if(g_systemMode == SYSTEM_NORMAL)
             {
-                changeScreen(SCREEN_MAIN, SCREEN_ID_NO_PREVIOUS);
+                showDefaultScreen();
                 g_activeScreen->tick();
             }
 
         }
         else if (g_uiStart == ZULUSCSI_UI_START_INSERT_SD_CARD && g_sdcard_present)
         {
-            changeScreen(SCREEN_MAIN, SCREEN_ID_NO_PREVIOUS);
+            showDefaultScreen();
             g_activeScreen->tick();
             g_uiStart = ZULUSCSI_UI_START_DONE;
         }
@@ -324,9 +324,14 @@ static void pollMessageBoxClose()
     if (g_uiAutoCloseMsgBox.active && (uint32_t)(millis() - g_uiAutoCloseMsgBox.startTime) > g_uiAutoCloseMsgBox.remainOpenTime)
     {
         g_uiAutoCloseMsgBox.active = false;
-        changeScreen(g_uiAutoCloseMsgBox.changeScreenTo, g_uiAutoCloseMsgBox.changeDeviceIdTo);
+        // A button may have closed the message already, don't pull the user off the screen they went to
+        if (g_activeScreen != NULL && g_activeScreen->screenType() == MESSAGE_BOX)
+        {
+            changeScreen(g_uiAutoCloseMsgBox.changeScreenTo, g_uiAutoCloseMsgBox.changeDeviceIdTo);
+        }
     }
 }
+
 
 /**
  * poll various UI timers
@@ -557,6 +562,20 @@ static bool applyDisplaySize()
     return true;
 }
 
+/**
+ * Long press of the rotary button: send the init sequence to the SSD1306 again and redraw
+ * the active screen, recovering a display left garbled by a glitch on the I2C bus
+ */
+static void resetDisplay()
+{
+    g_display->begin(SSD1306_SWITCHCAPVCC, SCREEN_ADDRESS, false, false);
+    enableScreen(true);
+    if (g_activeScreen != NULL)
+    {
+        g_activeScreen->forceDraw();
+    }
+}
+
 bool initControlBoardHardware()
 {
     // System clock may have changed
@@ -591,7 +610,9 @@ bool initControlBoardHardware()
         g_display->setRotation(2);
     }
 
-    g_reverseRotary = !cfg->controlBoardReverseRotary;
+    // Not reversed by default, which sets the direction the lists, menus, settings, device map,
+    // Info action bar and details pages move. ControlBoardReverseRotary turns them all around.
+    g_reverseRotary = cfg->controlBoardReverseRotary;
 
     enableScreen(true);
     g_controlBoardEnabled = initControlBoardI2C();
@@ -900,16 +921,32 @@ void stateChange()
         enableScreen(true); // In case there was a brightness level change
     }
 
+    static bool lastSdAvailable = g_sdAvailable;
+    bool sdChanged = lastSdAvailable != g_sdAvailable;
+    lastSdAvailable = g_sdAvailable;
+
     if (g_uiStart != ZULUSCSI_UI_START_DONE)
         return;
 
     switch(g_systemMode)
     {
         case SYSTEM_NORMAL:
-            if (g_controlBoardEnabled)
-                changeScreen(SCREEN_MAIN, SCREEN_ID_NO_PREVIOUS);
-            else
+            if (!g_controlBoardEnabled)
+            {
                 changeScreen(SCREEN_NO_CONTROLS_ERROR, SCREEN_ID_NO_PREVIOUS);
+            }
+            else if (sdChanged)
+            {
+                // The device list was rebuilt, so say why before going back to the default screen
+                SCREEN_TYPE screen;
+                int id;
+                defaultScreen(&screen, &id);
+                showMessage("-- Info --", "SD Card", g_sdAvailable ? "Inserted" : "Removed", screen, id, 1000);
+            }
+            else
+            {
+                showDefaultScreen();
+            }
             g_activeScreen->tick();
             break;
             
@@ -1393,9 +1430,10 @@ extern "C" void controlLoop()
             }
             if (g_longPressed[2])
             {
+                // Same on every screen, re-initializes the display in case it got garbled
                 if (!g_screenSaverActive)
                 {
-                    g_activeScreen->longRotaryPress();
+                    resetDisplay();
                 }
                 g_userInputDetected = true;
             }

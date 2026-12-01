@@ -72,23 +72,32 @@ bool ProcessCueFile(char *cueFile, u_int64_t &cueSize, u_int64_t &binSize, int &
     {
         CUETrackInfo const *track;
         uint64_t prev_capacity = 0;
+        int lastFileIndex = -1;
 
         // Find last track
         while((track = parser.next_track(prev_capacity)) != nullptr)
         {
             if (matchBins)
             {
-                NAV_OBJECT_TYPE navObjectType;
-                u_int64_t size;
-                int index = SDNavFindItemIndexByNameAndPathRaw.FindItemByNameAndPath(folder, track->filename, size, navObjectType);
-                
-                if (index == -1)
+                // A bin file usually holds several tracks, which follow one another in the
+                // cue sheet, so each file's size is added and it is counted once
+                if (track->file_index != lastFileIndex)
                 {
-                    return false; // Couldn't find a bin mentioned in the cue file
+                    lastFileIndex = track->file_index;
+
+                    NAV_OBJECT_TYPE navObjectType;
+                    u_int64_t size;
+                    int index = SDNavFindItemIndexByNameAndPathRaw.FindItemByNameAndPath(folder, track->filename, size, navObjectType);
+
+                    if (index == -1)
+                    {
+                        return false; // Couldn't find a bin mentioned in the cue file
+                    }
+                    binSize += size;
                 }
-                binSize += size;
             }
-            
+
+            // Counts the tracks, not the bin files
             totalBins++;
         }
     }
@@ -348,22 +357,31 @@ WALK_DIR_RESULT SDNavigator::WalkDirectory(const char* dirname, bool recursive, 
 ///////////////////////////////////
 PROCESS_DIR_ITEM_RESULT GetFirstFileRecursiveSDNavigator::ProcessDirectoryItem(const char *filename, const char *path, u_int64_t size, NAV_OBJECT_TYPE navObjectType, char *cueFilename)
 {
-    _filename = filename;
-    _path = path;
-    
+    copyResult(_filenameOut, MAX_FILE_PATH, filename);
+    copyResult(_pathOut, MAX_FILE_PATH, path);
+
     return PROCESS_DIR_ITEM_RESULT_STOP_PROCESSING;
 }
 
 bool GetFirstFileRecursiveSDNavigator::GetFirstFileRecursive(const char *dirname, char *filename, char *path)
 {
-    if (WalkDirectory(dirname, true, false, true) != WALK_DIR_ITEM_RESULT_FAIL)
-    {
-        strcpy(filename, _filename);
-        strcpy(path, _path);
-        return true;
-    }
+    _filenameOut = filename;
+    _pathOut = path;
+    filename[0] = '\0';
+    path[0] = '\0';
 
-    return false;
+    // Only stops once a file was found
+    return WalkDirectory(dirname, true, false, true) == WALK_DIR_ITEM_RESULT_STOP_PROCESSING;
+}
+
+void SDNavigator::copyResult(char *dst, size_t size, const char *src)
+{
+    if (dst == nullptr || size == 0)
+    {
+        return;
+    }
+    strncpy(dst, src != nullptr ? src : "", size - 1);
+    dst[size - 1] = '\0';
 }
 
 // FindItemIndexByNameAndPathSDNavigator

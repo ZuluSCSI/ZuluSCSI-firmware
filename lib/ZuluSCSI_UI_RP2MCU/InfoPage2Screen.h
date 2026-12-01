@@ -24,24 +24,19 @@
 #ifndef INFOPAGE2SCREEN_H
 #define INFOPAGE2SCREEN_H
 
-#include "Screen.h"
-#include "scrolling_text.h"
+#include "InfoPageScreen.h"
 
-class InfoPage2Screen : public Screen
+class InfoPage2Screen : public InfoPageScreen
 {
 public:
-    InfoPage2Screen(Adafruit_SSD1306 *display) : Screen(display) {}
+    InfoPage2Screen(Adafruit_SSD1306 *display) : InfoPageScreen(display) {}
 
     SCREEN_TYPE screenType() { return SCREEN_INFO_PAGE2; }
 
     void init(int index);
     void draw();
 
-    void shortUserPress();
-    void rotaryChange(int direction);
-
 private:
-    int _scsiId;
 
     void drawCompact();
 };

@@ -22,26 +22,27 @@
 #if defined(CONTROL_BOARD)
 
 #include "InfoPage4Screen.h"
+#include "DeviceScreen.h"
 #include "ZuluSCSI_log.h"
 
 // The compact layout labels are up to 9 characters long
 #define BINCUE_VALUE_X 60
+// The cue file name starts a space after "Cue:", to leave it more room
+#define CUE_NAME_X 30
 
 void InfoPage4Screen::init(int index)
 {
-  Screen::init(index);
-
-  _scsiId = index;
+  InfoPageScreen::init(index);
 
    initScrollers(1);
 
   if (isCompact())
   {
-    setupScroller(0, BINCUE_VALUE_X, 0, COMPACT_COLUMN_X - BINCUE_VALUE_X, 8, 1);
+    setupScroller(0, CUE_NAME_X, 0, _display->width() - CUE_NAME_X, 8, 1);
   }
   else
   {
-    setupScroller(0, 52, 26, 76, 8, 1);
+    setupScroller(0, CUE_NAME_X, 26, pageNumberX() - CUE_NAME_X, 8, 1);
   }
   
   DeviceMap &map = g_devices[_scsiId];      
@@ -56,48 +57,19 @@ void InfoPage4Screen::draw()
     return;
   }
 
-  _display->setCursor(0,0);
-  DeviceMap &map = g_devices[_scsiId];       
-  _display->print(F("Info (2/3)"));
-  
-  _iconX = _display->width();
-
-  _display->setTextSize(2);
-  printNumberFromTheRight(_scsiId, 6, 0);
-  _display->setTextSize(1);
-
-  const uint8_t *deviceIcon = getIconForType(map.DeviceType, true);
-  drawIconFromRight(deviceIcon, 6, 0);
-
-  if (map.IsRaw)
-  {
-    drawIconFromRight(icon_raw, 0, 0);
-  }
-  if (map.IsRom)
-  {
-    drawIconFromRight(icon_rom, 0, 0);
-  }
-
-  _display->drawLine(0,10,_iconX+11,10, 1);
+  DeviceMap &map = g_devices[_scsiId];
+  drawPageHeader();
 
   _display->setCursor(0,16);             
   _display->print(F("Bin/Cue Details:"));
 
   _display->setCursor(0,26);             
-  _display->print(F("Cue :"));
+  _display->print(F("Cue:"));
  
-  _display->setCursor(0,36);            
-  switch(map.NavObjectType)
-  {
-    case NAV_OBJECT_CUE:
-      _display->print(F("Bins:"));
-      break;
+  // The tracks in the cue sheet, whether they're in one bin file or several
+  _display->setCursor(0,36);
+  _display->print(F("Tracks:"));
 
-    case NAV_OBJECT_CUE_SIMPLE:
-      _display->print(F("Tracks:"));
-      break;
-  }
-  
   _display->setCursor(52,36);       
   _display->print(map.TotalBins);    
 
@@ -114,8 +86,7 @@ void InfoPage4Screen::draw()
   makeImageSizeStr(map.Size, _sizeBuffer);
   _display->print(_sizeBuffer);
 
-
-
+  drawPageNumber();
 }
 
 void InfoPage4Screen::drawCompact()
@@ -126,19 +97,7 @@ void InfoPage4Screen::drawCompact()
   _display->print(F("Cue:"));
 
   _display->setCursor(0, 8);
-  switch(map.NavObjectType)
-  {
-    case NAV_OBJECT_CUE:
-      _display->print(F("Bins:"));
-      break;
-
-    case NAV_OBJECT_CUE_SIMPLE:
-      _display->print(F("Tracks:"));
-      break;
-
-    default:
-      break;
-  }
+  _display->print(F("Tracks:"));
   _display->setCursor(BINCUE_VALUE_X, 8);
   _display->print(map.TotalBins);
 
@@ -155,24 +114,7 @@ void InfoPage4Screen::drawCompact()
   makeImageSizeStr(map.Size, _sizeBuffer);
   _display->print(_sizeBuffer);
 
-  drawCompactIdColumn(_scsiId, getIconForType(map.DeviceType, true));
-}
-
-void InfoPage4Screen::shortUserPress()
-{
-  changeScreen(SCREEN_MAIN, SCREEN_ID_NO_PREVIOUS);
-}
-
-void InfoPage4Screen::rotaryChange(int direction)
-{
-  if (direction == -1)
-  {
-    changeScreen(SCREEN_INFO, _scsiId);
-  }
-  else if (direction == 1)
-  {
-    changeScreen(SCREEN_INFO_PAGE2, _scsiId);
-  }
+  drawPageNumber();
 }
 
 #endif

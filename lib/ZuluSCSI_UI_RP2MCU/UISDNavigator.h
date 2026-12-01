@@ -28,8 +28,11 @@ protected:
 
     NAV_OBJECT_TYPE _navObjectType;
     u_int64_t _size;
-    const char *_filename;
-    const char *_cueFilename;
+
+    // Caller's buffers, the names only exist while the directory is walked
+    char *_filenameOut;
+    size_t _filenameLen;
+    char *_cueFilenameOut;
 };
 
 class FindItemIndexByNameAndPathSDNavigator : public SDNavigator
@@ -71,7 +74,10 @@ protected:
     const char* _prefix;
 
     u_int64_t _size;
-    const char *_filename;
+
+    // Caller's buffer, the names only exist while the directory is walked
+    char *_filenameOut;
+    size_t _filenameLen;
 };
 
 
@@ -87,10 +93,13 @@ protected:
     int _counter;
 
     u_int64_t _size;
-    const char *_filename;
     NAV_OBJECT_TYPE _navObjectType;
-    const char *_cueFilename;
-    const char *_path;
+
+    // Caller's buffers, the names only exist while the directory is walked
+    char *_filenameOut;
+    char *_pathOut;
+    size_t _bufLen;
+    char *_cueFilenameOut;
 };
 
 class FindItemIndexByNameAndPathRecursiveSDNavigator : public SDNavigator

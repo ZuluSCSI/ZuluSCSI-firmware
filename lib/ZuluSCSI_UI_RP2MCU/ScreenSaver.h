@@ -40,6 +40,10 @@ typedef enum
     ,SCREENSAVER_LIGHTSPEED
 #endif
 #endif
+    // The name of the image loaded on the device being shown bounces round, moving along as it
+    // goes, or the ZuluSCSI logo bounces like SCREENSAVER_BOUNCING_DVDSTYLE_LOGO on the SCSI map
+    ,SCREENSAVER_BOUNCING_IMAGE
+    ,SCREENSAVER_STYLE_COUNT // Number of styles including random, not a style itself
 } SCREEN_SAVER_TYPE;
 
 extern bool g_userInputDetected;
@@ -49,6 +53,9 @@ extern void exitScreenSaver();
 extern void enterScreenSaver();
 extern void drawScreenSaver();
 extern void screenSaverLoop();
+
+// Start the screen saver on the next loop, e.g. from a menu, whatever the idle time setting
+extern void requestScreenSaverNow();
 
 #endif
 #endif

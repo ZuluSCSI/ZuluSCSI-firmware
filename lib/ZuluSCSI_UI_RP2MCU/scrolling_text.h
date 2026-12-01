@@ -57,7 +57,7 @@
     Adafruit_SSD1306 *graph;
     int _font;
 
-    
+
   private:
     char to_display[MAX_PATH_LEN];
     

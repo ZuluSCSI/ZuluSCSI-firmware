@@ -32,53 +32,50 @@
 void BrowseScreen::init(int index)
 {
   Screen::init(index);
+  setupBrowseScrollers();
+  applyPendingImageLoad();
+  bool imageChanged = syncDeviceImage(index);
 
-  initScrollers(2);
-
-  if (isCompact())
-  {
-    // The item name gets the whole first row
-    setupScroller(0, 0, 0, COMPACT_COLUMN_X, 8, 1);
-    setupScroller(1, 42, 8, COMPACT_COLUMN_X - 42, 8, 1);
-  }
-  else
-  {
-    setupScroller(0, 42, 22, 88, 8, 1);
-    setupScroller(1, 42, 36, 88, 8, 1);
-  }
+  // Back from the menu or a message, stay in the same folder at the same item
+  bool keep = keepPosition(index) && !imageChanged;
 
   _scsiId = index;
   _deviceMap = &g_devices[_scsiId];
 
-  if (g_pendingLoadComplete > -1)
+  if (!keep)
   {
-    // We have return to the Browser from the MessageBox during an image load
-    // so Patch the device now
-    patchDevice(g_pendingLoadComplete);
-    g_pendingLoadComplete = -1;
+    setFolder(_deviceMap->Path, 0);
+
+    // Start on the loaded image
+    NAV_OBJECT_TYPE navObjectType;
+    _currentObjectIndex = SDNavFindItemIndexByNameAndPath.FindItemByNameAndPath(_currentObjectPath, _deviceMap->LoadedObject, navObjectType);
+    if (_currentObjectIndex == -1)
+    {
+      _currentObjectIndex = 0;
+    }
+
+    rebuildReturnStack();
   }
 
-  setFolderAndUpdateScrollers(_deviceMap->Path, 0 );
+  skipBackEntry();
+  updateItem();
+}
 
-  // Find the index of the file 
-  NAV_OBJECT_TYPE navObjectType;
-  _currentObjectIndex = SDNavFindItemIndexByNameAndPath.FindItemByNameAndPath(_currentObjectPath, _deviceMap->LoadedObject, navObjectType);
-  if (_currentObjectIndex == -1)
-  {
-    _currentObjectIndex = 0;
-  }
-  
-  // Need to recreate the stack
-  // e.g. ISO3/folder  needs a stack of 1, where element 0 is the position of 'folder'
+// The positions of each parent folder, so ".." returns to the folder it came from
+// e.g. ISO3/folder needs a stack of 1, where element 0 is the position of 'folder'
+void BrowseScreen::rebuildReturnStack()
+{
+  _stackDepth = 0;
+
   bool done = false;
   char folderToCheck[MAX_PATH_LEN];
   char folderToLookFor[MAX_PATH_LEN];
-  
+
   char *start = _currentObjectPath;
   while(!done)
   {
     char *firstSlash = strchr(start, (char)'/');
-    
+
     NAV_OBJECT_TYPE navObjectType;
 
     if (firstSlash == NULL) // End of the list
@@ -107,328 +104,107 @@ void BrowseScreen::init(int index)
 
     if (!done)
     {
-      // logmsg("--- folderToCheck = '", folderToCheck, "'");
-      // logmsg("   --- folderToLookFor = '", folderToLookFor, "'");
-
       int index = SDNavFindItemIndexByNameAndPath.FindItemByNameAndPath(folderToCheck, folderToLookFor, navObjectType);
-      if (navObjectType == NAV_OBJECT_DIR)
+      if (navObjectType == NAV_OBJECT_DIR && _stackDepth < (int)(sizeof(_returnStack) / sizeof(_returnStack[0])))
       {
         _returnStack[_stackDepth++] = index;
-      }  
+      }
     }
-  } 
-     
-  getCurrentFilenameAndUpdateScrollers();
-}
-
-void BrowseScreen::draw()
-{
-  if (isCompact())
-  {
-    drawCompact();
-    return;
   }
-
-  _display->setCursor(0,0);
-  _display->print(F("Browser"));
-
-   _iconX = _display->width();
-
-  DeviceMap &map = g_devices[_scsiId];
-
-  _display->setTextSize(2);
-  printNumberFromTheRight(_scsiId, 6, 0);
-  _display->setTextSize(1);
-
-  const uint8_t *deviceIcon = getIconForType(map.DeviceType, true);
-  drawIconFromRight(deviceIcon, 6, 0);
-
-  _display->drawLine(0,10,_iconX+11,10, 1);
-
-  _display->setCursor(0,22);             
-  _display->print(F("Item: "));
-
-  _display->setCursor(0,36);
-  _display->print(F("Path: "));     
-
-  if (_currentObjectType != NAV_OBJECT_DIR)
-  {
-    _display->setCursor(0,46);             
-    _display->print(F("Size: "));
-    _display->setCursor(42,46);    
-
-    makeImageSizeStr(_currentObjectSize, _sizeBuffer);
-    _display->print(_sizeBuffer);
-  }
-
-  _display->setCursor(0,56);    
-  switch(_currentObjectType)
-  {
-    case NAV_OBJECT_FILE:
-      _display->print(F("File"));
-      break;
-    case NAV_OBJECT_DIR:
-      _display->print(F("Dir"));
-      break;
-    case NAV_OBJECT_CUE:
-    case NAV_OBJECT_CUE_SIMPLE:
-      _display->print(F("BinCue"));
-      break;
-  }
-  
-  _display->setCursor(42,56);
-  _display->print((_currentObjectIndex+1));
-  _display->print(" of ");
-  _display->print(totalNavigationObjects());
-}
-
-void BrowseScreen::drawCompact()
-{
-  // Row 0 is the item name scroller
-  _display->setCursor(0, 8);
-  _display->print(F("Path:"));
-
-  if (_currentObjectType != NAV_OBJECT_DIR)
-  {
-    _display->setCursor(0, 16);
-    _display->print(F("Size:"));
-    _display->setCursor(42, 16);
-    makeImageSizeStr(_currentObjectSize, _sizeBuffer);
-    _display->print(_sizeBuffer);
-  }
-
-  _display->setCursor(0, 24);
-  switch(_currentObjectType)
-  {
-    case NAV_OBJECT_FILE:
-      _display->print(F("File"));
-      break;
-    case NAV_OBJECT_DIR:
-      _display->print(F("Dir"));
-      break;
-    case NAV_OBJECT_CUE:
-    case NAV_OBJECT_CUE_SIMPLE:
-      _display->print(F("BinCue"));
-      break;
-    default:
-      break;
-  }
-  _display->setCursor(42, 24);
-  _display->print((_currentObjectIndex+1));
-  _display->print(" of ");
-  _display->print(totalNavigationObjects());
-
-  drawCompactIdColumn(_scsiId, getIconForType(g_devices[_scsiId].DeviceType, true));
 }
 
 void BrowseScreen::sdCardStateChange(bool cardIsPresent)
 {
   _stackDepth = 0;
-  strcpy(_deviceMap->LoadedObject, "");
-}
-
-void BrowseScreen::shortRotaryPress()
-{
-  resetScrollerDelay();
-  selectCurrentObject();
-}
-
-void BrowseScreen::longRotaryPress()
-{
-  if (goBackADirectory())
+  if (_deviceMap != NULL)
   {
-    resetScrollerDelay();
+    strcpy(_deviceMap->LoadedObject, "");
   }
 }
 
-void BrowseScreen::shortUserPress()
+int BrowseScreen::totalItems()
 {
-  if (!goBackADirectory())
-  {
-    resetScrollerDelay();
-    changeScreen(SCREEN_MAIN, SCREEN_ID_NO_PREVIOUS);
-  }
+    return _totalObjects + (isCurrentFolderRoot()?0:1);
 }
 
-void BrowseScreen::shortEjectPress()
+void BrowseScreen::loadCurrentItem()
 {
-  if (_currentObjectType == NAV_OBJECT_DIR)
-  {
-    selectCurrentObject();
-  }
-  else
-  {
-    resetScrollerDelay();
-    loadSelectedImage();
-  }
-}
-
-void BrowseScreen::rotaryChange(int direction)
-{
-  resetScrollerDelay();
-  if (direction == 1)
-  {
-    navigateToNextObject();
-  }
-  else if (direction == -1)
-  {
-    navigateToPreviousObject();
-  }
-}
-
-// UI
-
-void BrowseScreen::getCurrentFilenameAndUpdateScrollers()
-{
-  getCurrentFilename();
-  setScrollerText(0, _currentObjectDisplayName);
-}
-
-void BrowseScreen::setFolderAndUpdateScrollers(char *folder, int initialFile)
-{
-  setFolder(folder, initialFile);
-  setScrollerText(1, _currentObjectPath);
-}
-
-int BrowseScreen::navigateToNextObject()
-{
-    int totalObjects = totalNavigationObjects();
-    _currentObjectIndex++;
-    if (_currentObjectIndex == totalObjects)
+    if (_currentObjectIndex < _totalObjects) // Object from disc
     {
-        _currentObjectIndex = 0;
-    }
-
-    getCurrentFilenameAndUpdateScrollers();
-    forceDraw();
-
-    return 1;
-}
-
-int BrowseScreen::navigateToPreviousObject()
-{
-    int totalObjects = totalNavigationObjects();
-    _currentObjectIndex--;
-    if (_currentObjectIndex == -1)
-    {
-        _currentObjectIndex = totalObjects-1;
-    }
-
-    getCurrentFilenameAndUpdateScrollers();
-    forceDraw();
-
-    return 1;
-}
-
-int BrowseScreen::selectCurrentObject()
-{
-    int index = _currentObjectIndex;
-
-    if (index < _totalObjects) // Object from disc
-    {
-      NAV_OBJECT_TYPE navObjectType;
-      u_int64_t size;
-      char tmp[MAX_FILE_PATH];
-
-      if (!SDNavItemByIndex.GetObjectByIndex(_currentObjectPath, index, g_tmpFilename, (size_t)MAX_PATH_LEN, navObjectType, size, tmp))
-      {
-          return 0;
-      }
-      else
-      {
-        if (navObjectType == NAV_OBJECT_DIR)
+        if (!SDNavItemByIndex.GetObjectByIndex(_currentObjectPath, _currentObjectIndex,  _currentObjectName, (size_t)MAX_PATH_LEN, _currentObjectType, _currentObjectSize, _currentObjectDisplayName))
         {
-            int newPathLen = strlen(_currentObjectPath) + strlen(g_tmpFilename) + 1;
-            if ( newPathLen > (MAX_PATH_LEN-1))
-            {
-                _messageBox->setReturnScreen(SCREEN_BROWSE);
-                _messageBox->setText("-- Warning --", "Filepath", "too long...");
-                changeScreen(MESSAGE_BOX, _scsiId);
-                return 0;
-            }
-
-            // About to go into a dir, so save the position in the list at this level for when we return.
-            _returnStack[_stackDepth++] = _currentObjectIndex;
-  
-            strcpy(g_tmpFilepath, _currentObjectPath);
-            strcat(g_tmpFilepath, "/");
-            strcat(g_tmpFilepath, g_tmpFilename);
-
-            setFolderAndUpdateScrollers(g_tmpFilepath, 0);
-
-            getCurrentFilenameAndUpdateScrollers();
+            logmsg("* ERROR - BrowseScreen::loadCurrentItem(). Couldnt get FindObjectByIndex: ", (int)_scsiId);
         }
-        else
-        {          
-            // This is a file click. which doesn't nothing.   
-        }
-      }
+        strcpy(_currentObjectDisplayName, _currentObjectName);
     }
     else
     {
+        // The last item of a sub folder goes up a level
+        strcpy(_currentObjectName, _back);
+        strcpy(_currentObjectDisplayName, _currentObjectName);
+        _currentObjectType = NAV_OBJECT_DIR;
+        _currentObjectSize = 0;
+    }
+}
+
+void BrowseScreen::selectCurrentItem()
+{
+    if (_currentObjectIndex < _totalObjects) // Object from disc
+    {
+        if (_currentObjectType != NAV_OBJECT_DIR)
+        {
+            loadSelectedImage();
+            return;
+        }
+
+        int newPathLen = strlen(_currentObjectPath) + strlen(_currentObjectName) + 1;
+        if ( newPathLen > (MAX_PATH_LEN-1))
+        {
+            showMessage("-- Warning --", "Filepath", "too long...", SCREEN_BROWSE, _scsiId);
+            return;
+        }
+
+        // About to go into a dir, so save the position in the list at this level for when we return.
+        if (_stackDepth < (int)(sizeof(_returnStack) / sizeof(_returnStack[0])))
+        {
+            _returnStack[_stackDepth++] = _currentObjectIndex;
+        }
+
+        strcpy(g_tmpFilepath, _currentObjectPath);
+        strcat(g_tmpFilepath, "/");
+        strcat(g_tmpFilepath, _currentObjectName);
+
+        setFolder(g_tmpFilepath, 0);
+    }
+    else if (!isCurrentFolderRoot())
+    {
+        // ".." goes back up to the parent folder, at the folder that was entered
         char *slash = strrchr(_currentObjectPath, (char)'/');
         if (slash != NULL)
         {
             *slash = 0;
         }
 
-        _stackDepth--;
-        setFolderAndUpdateScrollers(_currentObjectPath, _returnStack[_stackDepth]);
-        getCurrentFilenameAndUpdateScrollers();
+        int returnIndex = 0;
+        if (_stackDepth > 0)
+        {
+            returnIndex = _returnStack[--_stackDepth];
+        }
+        setFolder(_currentObjectPath, returnIndex);
     }
 
+    updateItem();
     forceDraw();
-    return 1;
-}
-
-// Backend
-
-bool BrowseScreen::goBackADirectory()
-{
-  if (!isCurrentFolderRoot())
-  {
-      strcpy(_currentObjectName, _back);
-      strcpy(_currentObjectDisplayName, _currentObjectName);
-      _currentObjectType = NAV_OBJECT_DIR;
-
-      _currentObjectIndex = _totalObjects;
-      selectCurrentObject();
-
-      return true;
-  }
-  return false;
 }
 
 void BrowseScreen::setFolder(char *folder, int initialFile)
 {
-  strcpy(_currentObjectPath, folder);
+  if (folder != _currentObjectPath)
+  {
+    strcpy(_currentObjectPath, folder);
+  }
   _currentObjectIndex = initialFile;
   SDNavTotalFiles.TotalItems(_currentObjectPath, _totalObjects);
-}
-
-int BrowseScreen::totalNavigationObjects()
-{
-    return _totalObjects + (isCurrentFolderRoot()?0:1);
-}
-
-void BrowseScreen::getCurrentFilename()
-{
-    int totalObjects = totalNavigationObjects();
-
-    if (_currentObjectIndex < _totalObjects) // Object from disc
-    {
-        if (!SDNavItemByIndex.GetObjectByIndex(_currentObjectPath, _currentObjectIndex,  _currentObjectName, (size_t)MAX_PATH_LEN, _currentObjectType, _currentObjectSize, _currentObjectDisplayName))
-        {
-            logmsg("* ERROR - BrowseScreen::getCurrentFilename(). Couldnt get FindObjectByIndex: ", (int)_scsiId);
-        }
-        strcpy(_currentObjectDisplayName, _currentObjectName);
-    }
-    else if (!isCurrentFolderRoot() && _currentObjectIndex ==  (totalObjects-1))
-    {
-        strcpy(_currentObjectName, _back);
-        strcpy(_currentObjectDisplayName, _currentObjectName);
-        _currentObjectType = NAV_OBJECT_DIR; 
-    }
 }
 
 bool BrowseScreen::isCurrentFolderRoot()
@@ -443,11 +219,12 @@ void BrowseScreen::loadSelectedImage()
       strcpy(g_tmpFilepath, _currentObjectPath);
       strcat(g_tmpFilepath, "/");
       strcat(g_tmpFilepath, _currentObjectName);
-    
+
       logmsg("Loading Image file: ", g_tmpFilepath);
-      
+
+      // Like the ZuluControl-firmware UI, a loaded image returns to the Info screen
       haltUIUpdates();
-      if (loadImageDeferred(_scsiId, g_tmpFilepath, SCREEN_BROWSE, _scsiId))
+      if (loadImageDeferred(_scsiId, g_tmpFilepath, SCREEN_INFO, _scsiId))
       {
         UpdateDeviceInfo(_scsiId, g_tmpFilepath, _currentObjectPath, _currentObjectName, _currentObjectType);
       }

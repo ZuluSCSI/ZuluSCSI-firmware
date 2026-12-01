@@ -170,6 +170,41 @@ const uint8_t *Screen::getIconForType(S2S_CFG_TYPE deviceType, bool loaded)
   return  icon_question;
 }
 
+const uint8_t *Screen::getSmallIconForType(S2S_CFG_TYPE deviceType)
+{
+  switch (deviceType)
+  {
+    case S2S_CFG_OPTICAL:
+      return icon_cd_small;
+
+    case S2S_CFG_FIXED:
+      return icon_fixed_small;
+
+    case S2S_CFG_MO:
+      return icon_mo_small;
+
+    case S2S_CFG_FLOPPY_14MB:
+      return icon_floppy_small;
+
+    case S2S_CFG_ZIP100:
+      return icon_zip_small;
+
+    case S2S_CFG_REMOVABLE:
+      return icon_removable_small;
+
+    case S2S_CFG_SEQUENTIAL:
+      return icon_tape_small;
+
+    case S2S_CFG_NETWORK:
+      return icon_network_small;
+
+    case S2S_CFG_NOT_SET:
+    default:
+      break;
+  }
+  return icon_question_small;
+}
+
 void Screen::setScrollerText(int index, const char *text)
 {
     _scrollingText[index].SetToDisplay(text);
@@ -240,6 +275,76 @@ void Screen::drawIconFromRight(const uint8_t *icon, int extraSpace, int y)
 bool Screen::isCompact()
 {
   return _display->height() <= 32;
+}
+
+int Screen::textWidth(const char *text)
+{
+  int16_t x, y;
+  uint16_t w, h;
+  _display->getTextBounds(text, 0, 0, &x, &y, &w, &h);
+  return w;
+}
+
+void Screen::printRightAligned(const char *text, int rightEdge, int y)
+{
+  _display->setCursor(rightEdge - textWidth(text), y);
+  _display->print(text);
+}
+
+void Screen::drawTriangle(int x, int y, bool down)
+{
+  for (int row = 0; row < TRIANGLE_HEIGHT; row++)
+  {
+    int shrink = down ? row : (TRIANGLE_HEIGHT - 1 - row);
+    int lineW = TRIANGLE_WIDTH - 2 * shrink;
+    if (lineW > 0)
+    {
+      _display->drawFastHLine(x + shrink, y + row, lineW, WHITE);
+    }
+  }
+}
+
+void Screen::drawSideTriangle(int x, int y, bool right)
+{
+  for (int col = 0; col < TRIANGLE_HEIGHT; col++)
+  {
+    int shrink = right ? col : (TRIANGLE_HEIGHT - 1 - col);
+    int lineH = TRIANGLE_WIDTH - 2 * shrink;
+    if (lineH > 0)
+    {
+      _display->drawFastVLine(x + col, y + shrink, lineH, WHITE);
+    }
+  }
+}
+
+void Screen::drawDeviceHeader(const char *title, int scsiId, bool showRomRaw)
+{
+  DeviceMap &map = g_devices[scsiId];
+
+  _display->setCursor(0,0);
+  _display->print(title);
+
+  _iconX = _display->width();
+
+  _display->setTextSize(2);
+  printNumberFromTheRight(scsiId, 6, 0);
+  _display->setTextSize(1);
+
+  drawIconFromRight(getIconForType(map.DeviceType, true), 6, 0);
+
+  if (showRomRaw)
+  {
+    if (map.IsRaw)
+    {
+      drawIconFromRight(icon_raw, 0, 0);
+    }
+    if (map.IsRom)
+    {
+      drawIconFromRight(icon_rom, 0, 0);
+    }
+  }
+
+  _display->drawLine(0,10,_iconX+11,10, 1);
 }
 
 void Screen::drawCompactIdColumn(int scsiId, const uint8_t *icon)
