@@ -29,9 +29,9 @@
 #define PAGE_ROW_Y_TALL 56     // 128x64
 
 // The other pages' page number, on the third row with the arrows on the rows above and below,
-// the fourth on 128x64 below the title
+// the fourth row below the title on 128x64
 #define PAGE_NUMBER_Y 16
-#define PAGE_NUMBER_Y_TALL 36
+#define PAGE_NUMBER_Y_TALL 46
 #define PAGE_ROW_STEP 8
 #define PAGE_ROW_STEP_TALL 10
 #define PAGE_ARROW_ABOVE 5     // from the top of the page number to the top of the up arrow

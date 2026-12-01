@@ -40,7 +40,7 @@ void InitiatorMainScreen::init(int index)
 #define DBG_BOX_WIDTH (3 * 6 - 1 + 2)   // inverted "DBG" with a column of padding each side
 #define DBG_BOX_HEIGHT 9
 
-// IDs are one character, in hex: 0 to 9 then A to F on a wide bus
+// IDs on 128x32 are one character, in hex: 0 to 9 then A to F on a wide bus
 static void idText(int index, char *text)
 {
   text[0] = scsiEncodeID(index);
@@ -146,8 +146,9 @@ void InitiatorMainScreen::drawSCSIItem(int x, int y, int index)
 {
   DeviceMap *map = &g_devices[index];
 
-  char id[2];
-  idText(index, id);
+  // In decimal here, there's room for two digits
+  char id[4];
+  itoa(index, id, 10);
   _display->setCursor(x+10, y+1);
   _display->print(id);
 
@@ -162,7 +163,7 @@ void InitiatorMainScreen::drawSCSIItem(int x, int y, int index)
     case INITIATOR_DRIVE_PROBING:
       if (g_log_debug)
       {
-        drawDebugScanning(x+25, y+1, x+10+6+1);
+        drawDebugScanning(x+25, y+1, x+10+(int)strlen(id)*6+1);
       }
       else
       {

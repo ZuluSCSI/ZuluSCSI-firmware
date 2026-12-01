@@ -477,8 +477,7 @@ An inverted `D` under the SD card (beside it on a 128x64 display) shows debug lo
 
 Each item displays:
 - The SCSI ID
-- A solid circle when media is loaded, a half filled circle when the media is ejected
-- The device type as an icon, or the eject symbol when the media is ejected
+- The device type as an icon, with the eject symbol next to it when the media is ejected (on a 128x32 display the eject symbol takes the place of the icon)
 - If the image is stored in the ZuluSCSI's ROM, then chip icon is displayed, an `R` is displayed for a raw device
 
 Turning the `rotary wheel` will select a device (a little arrow will be visible next to it)
@@ -507,7 +506,8 @@ Clicking the `rotary button` will display info about the selected device:
 ![Info](https://github.com/user-attachments/assets/4d8be5b4-379b-4d89-b3a5-928d1a66fbd3)
 
 The following is on the screen:
-- The file name in double size text, and again in normal size text on the next line, which has room for more of it. Both lines start at the same character. If the name is too long for the double size line, both lines move along together a character at a time and the name comes round in a loop, with the device's SCSI ID and icon on the double size line between its end and its start.
+- On a 128x64 display, the title `Device n - type` with the SCSI ID and a short device type (`HDD`, `CD`, `FDD`, `MO`, `ZIP`, `REM`, `TAPE`, `WiFi`, `AmigaWiFi` or `AUDIO`), and the ROM drive and raw icons
+- The file name in double size text, and again in normal size text on the next line, which has room for more of it. Both lines start at the same character. If the name is too long for the double size line, both lines move along together a character at a time and the name comes round in a loop, with a gap between its end and its start. On a 128x32 display the double size line has the device's SCSI ID and icon in the gap.
 - `[Ejected]` when the media is ejected, `BinCue` for a bin/cue image
 - An inverted `DBG` at the start of the normal size line of the name when debug logging is on
 - An action bar along the bottom: `Browse`, `Ejt` to eject (or `Ins` to insert when ejected), `Info`, `Map`, and last a menu icon (three lines) that opens the menu, the same as `user`. Only the actions the device supports are shown.
@@ -518,7 +518,7 @@ Clicking `user` opens the menu: `Browse`, `Map`, `Info`, `Close`, `Screensaver` 
 
 Clicking `eject` asks before ejecting, or inserting when the media is ejected, the same as on the SCSI Map.
 
-`Info` on the action bar or in the menu shows pages with the folder of the image, its size and the device type, the inquiry data (vendor, product, revision, serial and quirks), the geometry and image style, and for bin/cue images the cue file, number of tracks and sizes. Turning the `rotary dial` moves between these pages, any button returns to the Info screen. The first page has `Page 1/n` along the bottom between a left and a right arrow, with the SCSI ID and device icon on the right. The other pages show `p/n` on the right of the third line, between an up and a down arrow.
+`Info` on the action bar or in the menu shows pages with the folder of the image, its size and the device type, the inquiry data (vendor, product, revision, serial and quirks), the geometry and image style, and for bin/cue images the cue file, number of tracks and sizes. Turning the `rotary dial` moves between these pages, any button returns to the Info screen. The first page has `Page 1/n` along the bottom between a left and a right arrow, with the SCSI ID and device icon on the right. The other pages show `p/n` on the right of the third line (the fourth below the title on a 128x64 display), between an up and a down arrow.
 
 Browse Type
 -----------
@@ -678,7 +678,7 @@ and will the go to the scanning screen:
 
 ![scanning](https://github.com/user-attachments/assets/15f79ace-d881-479d-8023-f11c0efac276)
 
-A circle with an X through it is the SCSI ID currently being scanned, or an inverted `DBG` when debug logging is on. The SCSI IDs are shown in hex, so on a wide (16 ID) board IDs 10 to 15 are `A` to `F`, and the screen shows IDs 8 to `F` while those are being scanned.
+A circle with an X through it is the SCSI ID currently being scanned, or an inverted `DBG` when debug logging is on. On a wide (16 ID) board the screen shows IDs 8 to 15 while those are being scanned. A 128x32 display shows the IDs in hex, so IDs 10 to 15 are `A` to `F`.
 
 Question marks are SCSI IDs which have no been checked yet
 
@@ -708,7 +708,7 @@ Control Board Config
 
 - `ControlBoardDisplaySize` - Size of the SSD1306 OLED display, either `128x64` (default) or `128x32`. The 128x32 size uses compact versions of all the screens. The size is read when the control board starts, so a change needs a reboot
 
-- `ControlBoardTextScrollRate` - How many characters at a time a long image name moves on the control board's Info screen and flat browser, from 1 (default) to 10. It can also be changed from the settings screen until the next reboot
+- `ControlBoardTextScrollRate` - How many characters at a time a long image name moves on the control board's Info screen and flat browser, from 1 to 10, default 3. It can also be changed from the settings screen until the next reboot
 
 - `ControlBoardScreenSaverTimeSec` - Sets the seconds before the screen savers starts. 0 means screen saver is disabled
 

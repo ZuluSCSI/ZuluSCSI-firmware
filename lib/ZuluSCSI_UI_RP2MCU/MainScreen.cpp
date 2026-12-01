@@ -270,27 +270,34 @@ void MainScreen::drawSCSIItem(int x, int y, int index)
 {
   DeviceMap *map = &g_devices[index];
 
+  char id[4];
+  itoa(index, id, 10);
   _display->setCursor(x+10, y+2);
-  _display->print((int)index);
+  _display->print(id);
 
   if (_selectedDevice == index)
   {
     _display->drawBitmap(x, y+1, icon_select, 8,8, WHITE);
   }
 
-  // Lit when media is loaded, half lit when ejected
-  _display->drawBitmap(x+22, y, deviceIsEjected(index) ? icon_ledsemi : icon_ledon, 12,12, WHITE);
+  // The device icon after the ID, then the eject symbol while the media is ejected and the ROM
+  // drive or raw icon
+  int iconX = x + 10 + strlen(id) * 6 + 6;
+  _display->drawBitmap(iconX, y, getIconForType(map->DeviceType, true), 12,12, WHITE);
 
-  // The eject symbol in place of the device icon while the media is ejected
-  _display->drawBitmap(x+36, y, deviceIsEjected(index) ? icon_eject : getIconForType(map->DeviceType, true), 12,12, WHITE);
-
+  int nextX = iconX + 14;
+  if (deviceIsEjected(index))
+  {
+    _display->drawBitmap(nextX, y, icon_eject, 12,12, WHITE);
+    nextX += 14;
+  }
   if (map->IsRom)
   {
-    _display->drawBitmap(x+51, y, icon_rom, 12,12, WHITE);
+    _display->drawBitmap(nextX, y, icon_rom, 12,12, WHITE);
   }
   else if (map->IsRaw)
   {
-    _display->drawBitmap(x+51, y, icon_raw, 12,12, WHITE);
+    _display->drawBitmap(nextX, y, icon_raw, 12,12, WHITE);
   }
 }
 

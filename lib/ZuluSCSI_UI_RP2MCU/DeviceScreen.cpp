@@ -72,7 +72,8 @@ void DeviceScreen::init(int index)
 
   // The image name is moved along by tick(), not by a scroller
   initScrollers(0);
-  _name.setId(index);
+  // The 128x64 title has the SCSI ID and device type, so there the name loops round without them
+  _name.setId(isCompact() ? index : -1);
   _name.reset();
   _lastEjected = deviceIsEjected(index);
 
@@ -103,7 +104,8 @@ void DeviceScreen::drawImageName(int y, int smallY)
     smallX = labelW + INFO_DBG_GAP;
   }
 
-  _name.draw(imageName(), getIconForType(g_devices[_scsiId].DeviceType, true), y, smallY, smallX);
+  const uint8_t *icon = isCompact() ? getIconForType(g_devices[_scsiId].DeviceType, true) : NULL;
+  _name.draw(imageName(), icon, y, smallY, smallX);
 }
 
 void DeviceScreen::tick()
@@ -185,14 +187,55 @@ void DeviceScreen::draw()
   drawActionBar(INFO_BAR_Y);
 }
 
+// Short device type names for the 128x64 title
+static const char *shortTypeName(S2S_CFG_TYPE type)
+{
+  switch (type)
+  {
+    case S2S_CFG_FIXED:
+      return "HDD";
+    case S2S_CFG_OPTICAL:
+      return "CD";
+    case S2S_CFG_FLOPPY_14MB:
+      return "FDD";
+    case S2S_CFG_MO:
+      return "MO";
+    case S2S_CFG_ZIP100:
+      return "ZIP";
+    case S2S_CFG_REMOVABLE:
+      return "REM";
+    case S2S_CFG_SEQUENTIAL:
+      return "TAPE";
+    case S2S_CFG_NETWORK:
+      return "WiFi";
+    case S2S_CFG_AMIGAWIFI:
+      return "AmigaWiFi";
+    case S2S_CFG_AUDIO:
+      return "AUDIO";
+    default:
+      return "?";
+  }
+}
+
 void DeviceScreen::drawHeader()
 {
   DeviceMap &map = g_devices[_scsiId];
 
-  _display->setCursor(0, 0);
-  _display->print(F("Info"));
+  // The ROM drive and raw icons are on the right, the SCSI ID and device icon go round with the
+  // image name
+  int right = _display->width() - (map.IsRaw ? 14 : 0) - (map.IsRom ? 14 : 0);
 
-  // The ROM drive and raw icons, the SCSI ID and device icon go round with the image name
+  // e.g. "Device 3 - CD", without the spaces round the dash if that's too long
+  char title[32];
+  const char *type = shortTypeName(map.DeviceType);
+  snprintf(title, sizeof(title), "Device %d - %s", _scsiId, type);
+  if (textWidth(title) - 1 > right)
+  {
+    snprintf(title, sizeof(title), "Device %d-%s", _scsiId, type);
+  }
+  _display->setCursor(0, 0);
+  _display->print(title);
+
   int x = _display->width() - 12;
   if (map.IsRaw)
   {

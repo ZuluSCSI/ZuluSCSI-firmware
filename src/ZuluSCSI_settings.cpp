@@ -703,7 +703,7 @@ scsi_system_settings_t *ZuluSCSISettings::initSystem(const char *presetName, boo
     cfgSys.controlBoardScreenSaverTimeSec = 300; // 5 mins
     cfgSys.controlBoardScreenSaverStyle = 1; // Blank screen. No load.
     cfgSys.controlBoardDisplaySize = CONTROL_BOARD_DISPLAY_128X64;
-    cfgSys.controlBoardTextScrollRate = 1;
+    cfgSys.controlBoardTextScrollRate = 3;
     cfgSys.useFATAllocSize = false;
 #ifdef ZULUSCSI_MCU_RP20XX
     cfgSys.enableCDAudio = false;

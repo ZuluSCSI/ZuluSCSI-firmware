@@ -42,7 +42,7 @@ void InfoPage4Screen::init(int index)
   }
   else
   {
-    setupScroller(0, CUE_NAME_X, 26, pageNumberX() - CUE_NAME_X, 8, 1);
+    setupScroller(0, CUE_NAME_X, 26, _display->width() - CUE_NAME_X, 8, 1);
   }
   
   DeviceMap &map = g_devices[_scsiId];      
