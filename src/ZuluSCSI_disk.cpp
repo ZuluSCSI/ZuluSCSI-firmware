@@ -1368,15 +1368,21 @@ void scsiDiskCloseTray(image_config_t &img)
     if (img.ejected)
     {
         uint8_t target = img.scsiId & S2S_CFG_TARGET_ID_BITS;
-        // A finite tape set remains unloaded after its last IMG entry.
-        // Do not silently reinsert the prior volume on INQUIRY or START.
-        if (img.deviceType == S2S_CFG_SEQUENTIAL &&
-            !g_scsi_settings.getDevice(target)->tapeImageLoop &&
-            img.image_index > IMAGE_INDEX_MAX)
+        if (img.deviceType == S2S_CFG_SEQUENTIAL)
         {
-            dbgmsg("------ Tape image sequence exhausted on ID ", (int)target,
-                   "; leaving medium absent");
-            return;
+            const auto *cfg = g_scsi_settings.getDevice(target);
+            if (cfg->manualTapeLoad)
+            {
+                // Only operator selection opens a new backing file after unload.
+                if (!img.file.isOpen())
+                    return;
+            }
+            else if (!cfg->tapeImageLoop && img.image_index > IMAGE_INDEX_MAX)
+            {
+                dbgmsg("------ Tape image sequence exhausted on ID ", (int)target,
+                       "; leaving medium absent");
+                return;
+            }
         }
         dbgmsg("------ Device close tray on ID ", (int)target);
         img.ejected = false;
@@ -1449,6 +1455,20 @@ void doPerformEject(image_config_t &img)
     }
     else
     {
+        // In manual tape mode, UNLOAD must neither select another cartridge
+        // nor permit the previous one to be reinserted by host polling.
+        // Keep the SCSI target and image directory available to the media UI.
+        if (img.deviceType == S2S_CFG_SEQUENTIAL &&
+            g_scsi_settings.getDevice(target)->manualTapeLoad)
+        {
+            if (!img.ejected)
+                logmsg("ManualTapeLoad: unloaded tape on SCSI ID ", (int)target,
+                       "; waiting for operator selection");
+            img.ejected = true;
+            img.reinsert_after_eject = false;
+            img.file.close();
+            return;
+        }
         if (!img.ejected)
         {
             blink_cancel();

@@ -382,5 +382,5 @@ bool controlInsertMedia(uint8_t scsi_id)
         cdromCloseTray(img);
     else
         scsiDiskCloseTray(img);
-    return true;
+    return !img.ejected;
 }
