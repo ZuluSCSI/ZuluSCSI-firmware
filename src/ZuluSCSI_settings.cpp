@@ -984,6 +984,7 @@ scsi_system_settings_t *ZuluSCSISettings::initSystem(const char *presetName, boo
     log_ini_getbool("SCSI", "InitiatorMSC", false, CONFIGFILE, log_settings);
     log_ini_getl("SCSI", "InitiatorMSCInitDelay", 0, CONFIGFILE, log_settings);
     log_ini_getl("SCSI", "InitiatorBusWidth", PLATFORM_MAX_BUS_WIDTH, CONFIGFILE, log_settings, &log_getl_bus_width);
+    log_ini_getl("SCSI", "InitiatorMaxSyncSpeed", 10, CONFIGFILE, log_settings);
     log_ini_getbool("SCSI", "InitiatorUseRead10", false, CONFIGFILE, log_settings);
 
     log_ini_gets("SCSI", "WiFiMACAddress", "", tmp, sizeof(tmp), CONFIGFILE, log_settings);

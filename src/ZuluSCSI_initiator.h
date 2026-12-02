@@ -1,5 +1,5 @@
 /** 
- * ZuluSCSI™ - Copyright (c) 2022-2025 Rabbit Hole Computing™
+ * ZuluSCSI™ - Copyright (c) 2022-2026 Rabbit Hole Computing™
  * 
  * ZuluSCSI™ firmware is licensed under the GPL version 3 or any later version. 
  * 
@@ -91,6 +91,11 @@ bool scsiInitiatorResetBusConfig(int target_id);
 // Enable/disable wide bus mode and test communication
 // Reverts to 8-bit on failure
 bool scsiInitiatorSetBusWidth(int target_id, int busWidth);
+
+// Negotiate synchronous transfers up to the speed set by InitiatorMaxSyncSpeed,
+// if the target reports support for them, and test communication.
+// Must be done after bus width negotiation. Reverts to asynchronous on failure.
+bool scsiInitiatorNegotiateSync(int target_id);
 
 // Read a block of data from SCSI device and write to file on SD card
 class FsFile;

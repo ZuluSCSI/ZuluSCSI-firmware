@@ -18,13 +18,13 @@
 
 static const uint16_t scsi_host_async_read_program_instructions[] = {
             //     .wrap_target
-    0x90a0, //  0: pull   block           side 1     
-    0xb027, //  1: mov    x, osr          side 1     
-    0x3009, //  2: wait   0 gpio, 9       side 1     
-    0x4009, //  3: in     pins, 9         side 0     
-    0x4067, //  4: in     null, 7         side 0     
-    0x2089, //  5: wait   1 gpio, 9       side 0     
-    0x1042, //  6: jmp    x--, 2          side 1     
+    0x90a0, //  0: pull   block           side 1
+    0xb027, //  1: mov    x, osr          side 1
+    0x3009, //  2: wait   0 gpio, 9       side 1
+    0x4009, //  3: in     pins, 9         side 0
+    0x4067, //  4: in     null, 7         side 0
+    0x2089, //  5: wait   1 gpio, 9       side 0
+    0x1042, //  6: jmp    x--, 2          side 1
             //     .wrap
 };
 
@@ -85,3 +85,141 @@ static inline pio_sm_config scsi_host_async_read_wide_program_get_default_config
     return c;
 }
 #endif
+
+// ------------------- //
+// scsi_host_sync_read //
+// ------------------- //
+
+#define scsi_host_sync_read_wrap_target 0
+#define scsi_host_sync_read_wrap 2
+#define scsi_host_sync_read_pio_version 0
+
+static const uint16_t scsi_host_sync_read_program_instructions[] = {
+            //     .wrap_target
+    0x2009, //  0: wait   0 gpio, 9
+    0x4009, //  1: in     pins, 9
+    0x2089, //  2: wait   1 gpio, 9
+            //     .wrap
+};
+
+#if !PICO_NO_HARDWARE
+static const struct pio_program scsi_host_sync_read_program = {
+    .instructions = scsi_host_sync_read_program_instructions,
+    .length = 3,
+    .origin = -1,
+    .pio_version = scsi_host_sync_read_pio_version,
+#if PICO_PIO_VERSION > 0
+    .used_gpio_ranges = 0x1
+#endif
+};
+
+static inline pio_sm_config scsi_host_sync_read_program_get_default_config(uint offset) {
+    pio_sm_config c = pio_get_default_sm_config();
+    sm_config_set_wrap(&c, offset + scsi_host_sync_read_wrap_target, offset + scsi_host_sync_read_wrap);
+    return c;
+}
+#endif
+
+// ----------------------- //
+// scsi_host_sync_read_inv //
+// ----------------------- //
+
+#define scsi_host_sync_read_inv_wrap_target 0
+#define scsi_host_sync_read_inv_wrap 3
+#define scsi_host_sync_read_inv_pio_version 0
+
+static const uint16_t scsi_host_sync_read_inv_program_instructions[] = {
+            //     .wrap_target
+    0x2009, //  0: wait   0 gpio, 9
+    0xa0c8, //  1: mov    isr, ~pins
+    0x8020, //  2: push   block
+    0x2089, //  3: wait   1 gpio, 9
+            //     .wrap
+};
+
+#if !PICO_NO_HARDWARE
+static const struct pio_program scsi_host_sync_read_inv_program = {
+    .instructions = scsi_host_sync_read_inv_program_instructions,
+    .length = 4,
+    .origin = -1,
+    .pio_version = scsi_host_sync_read_inv_pio_version,
+#if PICO_PIO_VERSION > 0
+    .used_gpio_ranges = 0x1
+#endif
+};
+
+static inline pio_sm_config scsi_host_sync_read_inv_program_get_default_config(uint offset) {
+    pio_sm_config c = pio_get_default_sm_config();
+    sm_config_set_wrap(&c, offset + scsi_host_sync_read_inv_wrap_target, offset + scsi_host_sync_read_inv_wrap);
+    return c;
+}
+#endif
+
+// ------------------------ //
+// scsi_host_sync_read_wide //
+// ------------------------ //
+
+#define scsi_host_sync_read_wide_wrap_target 0
+#define scsi_host_sync_read_wide_wrap 2
+#define scsi_host_sync_read_wide_pio_version 0
+
+static const uint16_t scsi_host_sync_read_wide_program_instructions[] = {
+            //     .wrap_target
+    0x2009, //  0: wait   0 gpio, 9
+    0x4012, //  1: in     pins, 18
+    0x2089, //  2: wait   1 gpio, 9
+            //     .wrap
+};
+
+#if !PICO_NO_HARDWARE
+static const struct pio_program scsi_host_sync_read_wide_program = {
+    .instructions = scsi_host_sync_read_wide_program_instructions,
+    .length = 3,
+    .origin = -1,
+    .pio_version = scsi_host_sync_read_wide_pio_version,
+#if PICO_PIO_VERSION > 0
+    .used_gpio_ranges = 0x1
+#endif
+};
+
+static inline pio_sm_config scsi_host_sync_read_wide_program_get_default_config(uint offset) {
+    pio_sm_config c = pio_get_default_sm_config();
+    sm_config_set_wrap(&c, offset + scsi_host_sync_read_wide_wrap_target, offset + scsi_host_sync_read_wide_wrap);
+    return c;
+}
+#endif
+
+// ------------------ //
+// scsi_host_sync_ack //
+// ------------------ //
+
+#define scsi_host_sync_ack_wrap_target 0
+#define scsi_host_sync_ack_wrap 1
+#define scsi_host_sync_ack_pio_version 0
+
+static const uint16_t scsi_host_sync_ack_program_instructions[] = {
+            //     .wrap_target
+    0x90a0, //  0: pull   block           side 1
+    0xa042, //  1: nop                    side 0
+            //     .wrap
+};
+
+#if !PICO_NO_HARDWARE
+static const struct pio_program scsi_host_sync_ack_program = {
+    .instructions = scsi_host_sync_ack_program_instructions,
+    .length = 2,
+    .origin = -1,
+    .pio_version = scsi_host_sync_ack_pio_version,
+#if PICO_PIO_VERSION > 0
+    .used_gpio_ranges = 0x0
+#endif
+};
+
+static inline pio_sm_config scsi_host_sync_ack_program_get_default_config(uint offset) {
+    pio_sm_config c = pio_get_default_sm_config();
+    sm_config_set_wrap(&c, offset + scsi_host_sync_ack_wrap_target, offset + scsi_host_sync_ack_wrap);
+    sm_config_set_sideset(&c, 1, false, false);
+    return c;
+}
+#endif
+
