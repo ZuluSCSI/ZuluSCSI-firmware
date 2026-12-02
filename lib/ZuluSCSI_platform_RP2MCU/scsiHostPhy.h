@@ -33,6 +33,10 @@ extern volatile int g_scsiHostPhyReset;
 // Release bus and pulse RST signal, initialize PHY to host mode.
 void scsiHostPhyReset(void);
 
+// Number of bus resets done by scsiHostPhyReset().
+// A bus reset returns all targets to 8-bit asynchronous transfers.
+uint32_t scsiHostPhyResetCount(void);
+
 // Select a device, id 0-7.
 // target_id - target device id 0-7
 // initiator_id - host device id 0-7

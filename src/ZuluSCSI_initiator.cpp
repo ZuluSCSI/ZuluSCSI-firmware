@@ -117,8 +117,17 @@ static struct {
     // Negotiated bus width for targets
     int targetBusWidth[S2S_MAX_TARGETS];
 
-    // Highest synchronous transfer rate to negotiate in MB/s, 0 for asynchronous only
+    // Highest synchronous transfer rate to negotiate in MT/s, 0 for asynchronous only
     int max_sync_speed;
+
+    // Negotiated synchronous transfer period factor for targets, 0 for asynchronous
+    int targetSyncPeriod[S2S_MAX_TARGETS];
+
+    // Synchronous agreement with target has passed its test transfer
+    bool targetSyncVerified[S2S_MAX_TARGETS];
+
+    // scsiHostPhyResetCount() when bus widths and synchronous agreements were last valid
+    uint32_t bus_reset_count;
 
     FsFile target_file;
     uint32_t last_flush_time; // millis() when target_file was last flushed
@@ -129,6 +138,119 @@ static bool g_pause = false;
 
 // Time spent reading from the SCSI bus in the last scsiInitiatorReadDataToFile(), in microseconds
 static uint32_t g_initiator_transfer_scsi_us;
+
+// Transfer period in ns from the SDTR transfer period factor.
+// Factor 12 is defined as 50 ns by Fast-20, others are factor * 4 ns.
+static int scsiInitiatorSyncPeriodNs(int syncPeriod)
+{
+    return (syncPeriod == 12) ? 50 : syncPeriod * 4;
+}
+
+// Standard name of a synchronous transfer rate in MT/s, for log messages
+static const char *scsiInitiatorSyncRateName(int rate)
+{
+    if (rate >= 20) return " MT/s (Fast-20)";
+    if (rate >= 10) return " MT/s (Fast-10)";
+    return " MT/s";
+}
+
+// Store the synchronous transfer agreement for a target, both for the PHY
+// and for reporting. A zero period or offset means asynchronous transfers.
+static void scsiInitiatorSetSyncAgreement(int target_id, int syncPeriod, int syncOffset)
+{
+    if (target_id < 0 || target_id >= S2S_MAX_TARGETS) return;
+    g_initiator_state.targetSyncPeriod[target_id] = (syncPeriod > 0 && syncOffset > 0) ? syncPeriod : 0;
+    g_initiator_state.targetSyncVerified[target_id] = false;
+    scsiHostPhySetSyncAgreement(target_id, syncPeriod, syncOffset);
+}
+
+static void scsiInitiatorCheckBusReset();
+
+// Name of the transfer mode in use with a target, e.g. "Async", "AsyncW", "Sync10" or "Sync10W",
+// where the number is the synchronous transfer rate in MT/s and W marks the wide bus.
+static void scsiInitiatorTransferModeName(int target_id, char *buf, size_t bufLen)
+{
+    scsiInitiatorCheckBusReset();
+    const char *wide = g_initiator_state.targetBusWidth[target_id] ? "W" : "";
+    int syncPeriod = g_initiator_state.targetSyncPeriod[target_id];
+    if (syncPeriod <= 0)
+    {
+        snprintf(buf, bufLen, "Async%s", wide);
+        return;
+    }
+
+    int periodNs = scsiInitiatorSyncPeriodNs(syncPeriod);
+    snprintf(buf, bufLen, "Sync%d%s", (1000 + periodNs / 2) / periodNs, wide);
+}
+
+// A bus reset, also one done inside the PHY, returns all targets to 8-bit
+// asynchronous transfers. Forget the negotiated bus width and synchronous
+// agreement, so that the data phases match what the targets now use.
+//
+// Then negotiate the bus width again, and synchronous transfers if they had
+// passed their test. A synchronous agreement that was still being tested is
+// not retried, because a failing test may be what caused the reset.
+static void scsiInitiatorCheckBusReset()
+{
+    // Renegotiation runs commands, which come back here
+    static bool renegotiating = false;
+    if (renegotiating) return;
+
+    uint32_t resetCount = scsiHostPhyResetCount();
+    if (resetCount == g_initiator_state.bus_reset_count) return;
+    g_initiator_state.bus_reset_count = resetCount;
+
+    int oldBusWidth[S2S_MAX_TARGETS];
+    bool oldSync[S2S_MAX_TARGETS];
+    for (int i = 0; i < S2S_MAX_TARGETS; i++)
+    {
+        oldBusWidth[i] = g_initiator_state.targetBusWidth[i];
+        oldSync[i] = g_initiator_state.targetSyncVerified[i];
+        if (oldBusWidth[i] != 0 || g_initiator_state.targetSyncPeriod[i] != 0)
+        {
+            logmsg("-- Bus reset returned SCSI ID ", i, " to 8-bit asynchronous transfers");
+        }
+        g_initiator_state.targetBusWidth[i] = 0;
+        g_initiator_state.targetSyncPeriod[i] = 0;
+        g_initiator_state.targetSyncVerified[i] = false;
+    }
+
+    renegotiating = true;
+    for (int i = 0; i < S2S_MAX_TARGETS; i++)
+    {
+        if (oldBusWidth[i] == 0 && !oldSync[i]) continue;
+
+        // Clears the unit attention condition from the reset, which would
+        // otherwise fail the first message exchange.
+        scsiTestUnitReady(i);
+
+        if (oldBusWidth[i] != 0)
+        {
+            logmsg("-- Negotiating ", 8 << oldBusWidth[i], " bit bus width again with SCSI ID ", i);
+            scsiInitiatorSetBusWidth(i, oldBusWidth[i]);
+        }
+
+        if (oldSync[i])
+        {
+            logmsg("-- Negotiating synchronous transfers again with SCSI ID ", i);
+            scsiInitiatorNegotiateSync(i);
+        }
+    }
+    renegotiating = false;
+
+    if (scsiHostPhyResetCount() != g_initiator_state.bus_reset_count)
+    {
+        // Another reset during renegotiation, stay in 8-bit asynchronous mode
+        logmsg("-- Bus reset during renegotiation, using 8-bit asynchronous transfers");
+        g_initiator_state.bus_reset_count = scsiHostPhyResetCount();
+        for (int i = 0; i < S2S_MAX_TARGETS; i++)
+        {
+            g_initiator_state.targetBusWidth[i] = 0;
+            g_initiator_state.targetSyncPeriod[i] = 0;
+            g_initiator_state.targetSyncVerified[i] = false;
+        }
+    }
+}
 
 // Initialization of initiator mode
 void scsiInitiatorInit()
@@ -150,6 +272,19 @@ void scsiInitiatorInit()
     g_initiator_state.use_identify = ini_getbool("SCSI", "InitiatorIdentify", true, CONFIGFILE);
     g_initiator_state.use_vhd_format = ini_getbool("SCSI", "InitiatorVHD", false, CONFIGFILE);
     g_initiator_state.max_sync_speed = ini_getl("SCSI", "InitiatorMaxSyncSpeed", 10, CONFIGFILE);
+
+    // Same speed steps as scsiInitiatorNegotiateSync()
+    int maxSyncSpeed = g_initiator_state.max_sync_speed;
+    int syncSpeedLimit = (maxSyncSpeed >= 20) ? 20 : (maxSyncSpeed >= 10) ? 10 : (maxSyncSpeed >= 5) ? 5 : 0;
+    if (syncSpeedLimit == 0 || scsiHostPhyMaxSyncOffset() <= 0)
+    {
+        logmsg("InitiatorMaxSyncSpeed set to ", maxSyncSpeed, ", using asynchronous transfers only");
+    }
+    else
+    {
+        logmsg("InitiatorMaxSyncSpeed set to ", maxSyncSpeed, ", negotiating synchronous transfers up to ",
+               syncSpeedLimit, scsiInitiatorSyncRateName(syncSpeedLimit));
+    }
 
     // treat initiator id as already imaged drive so it gets skipped
     g_initiator_state.drives_imaged = 1 << g_initiator_state.initiator_id;
@@ -792,7 +927,9 @@ void scsiInitiatorMainLoop()
             int speed_kbps = bytes / (elapsed_ms > 0 ? elapsed_ms : 1);
             uint32_t scsi_us = g_initiator_transfer_scsi_us;
             int scsi_kbps = (int)((uint64_t)bytes * 1000 / (scsi_us > 0 ? scsi_us : 1));
-            logmsg("SCSI read succeeded, sectors done: ",
+            char modeName[16];
+            scsiInitiatorTransferModeName(g_initiator_state.target_id, modeName, sizeof(modeName));
+            logmsg(modeName, " read succeeded, sectors done: ",
                   (int)g_initiator_state.sectors_done, " / ", (int)g_initiator_state.sectorcount,
                   " speed ", speed_kbps, " kB/s (SCSI ", scsi_kbps, " kB/s) - ",
                   (int)(100 * (int64_t)g_initiator_state.sectors_done / g_initiator_state.sectorcount), "%");
@@ -823,6 +960,7 @@ int scsiInitiatorRunCommand(int target_id,
         scsiHostPhySetATN(true);
     }
 
+    scsiInitiatorCheckBusReset();
     if (!scsiHostPhySelect(target_id, g_initiator_state.initiator_id))
     {
         scsiHostPhySetATN(false);
@@ -939,6 +1077,7 @@ int scsiInitiatorMessage(int target_id,
 
     scsiHostPhySetATN(true);
 
+    scsiInitiatorCheckBusReset();
     if (!scsiHostPhySelect(target_id, g_initiator_state.initiator_id))
     {
         dbgmsg("------ Target ", target_id, " did not respond");
@@ -1215,7 +1354,7 @@ bool scsiInitiatorResetBusConfig(int target_id)
     };
 
     g_initiator_state.targetBusWidth[target_id] = 0;
-    scsiHostPhySetSyncAgreement(target_id, 0, 0);
+    scsiInitiatorSetSyncAgreement(target_id, 0, 0);
 
     int status = scsiInitiatorMessage(target_id, msgOut, sizeof(msgOut), nullptr, 0, nullptr);
     return status == 0;
@@ -1237,7 +1376,7 @@ bool scsiInitiatorSetBusWidth(int target_id, int busWidth)
     size_t msgInLen = 0;
 
     // A target that accepts WDTR resets its synchronous agreement (SCSI-2 6.6.23)
-    scsiHostPhySetSyncAgreement(target_id, 0, 0);
+    scsiInitiatorSetSyncAgreement(target_id, 0, 0);
 
     dbgmsg("---- Negotiating bus width = ", (uint8_t)busWidth);
     int status = scsiInitiatorMessage(target_id, msgOut, sizeof(msgOut), msgIn, sizeof(msgIn), &msgInLen);
@@ -1304,13 +1443,6 @@ bool scsiInitiatorSetBusWidth(int target_id, int busWidth)
     }
 }
 #endif
-
-// Transfer period in ns from the SDTR transfer period factor.
-// Factor 12 is defined as 50 ns by Fast-20, others are factor * 4 ns.
-static int scsiInitiatorSyncPeriodNs(int syncPeriod)
-{
-    return (syncPeriod == 12) ? 50 : syncPeriod * 4;
-}
 
 // Exchange SYNCHRONOUS DATA TRANSFER REQUEST messages with target (SCSI-2 6.6.21).
 // Returns true if the target agreed to synchronous transfers, and the agreed
@@ -1402,7 +1534,7 @@ static void scsiInitiatorResetSync(int target_id)
         0x01, 0x03, 0x01, 0x00, 0x00 // SDTR with offset 0
     };
 
-    scsiHostPhySetSyncAgreement(target_id, 0, 0);
+    scsiInitiatorSetSyncAgreement(target_id, 0, 0);
     scsiInitiatorMessage(target_id, msgOut, sizeof(msgOut), nullptr, 0, nullptr);
 }
 
@@ -1433,40 +1565,73 @@ bool scsiInitiatorNegotiateSync(int target_id)
         return false;
     }
 
-    // Transfer period factor: 50 = 200 ns (5 MT/s), 25 = 100 ns (10 MT/s), 12 = 50 ns (20 MT/s)
-    int syncPeriod = 50;
-    if (maxSpeed >= 20)
-        syncPeriod = 12;
-    else if (maxSpeed >= 10)
-        syncPeriod = 25;
+    // Transfer period factors from fastest to slowest:
+    // 12 = 50 ns (20 MT/s), 25 = 100 ns (10 MT/s), 50 = 200 ns (5 MT/s)
+    // If the test at one speed fails, try the next slower one before
+    // reverting to asynchronous transfers.
+    static const int syncPeriods[] = {12, 25, 50};
+    int maxPeriod = (maxSpeed >= 20) ? 12 : (maxSpeed >= 10) ? 25 : 50;
 
-    dbgmsg("---- Negotiating synchronous transfers, period ", scsiInitiatorSyncPeriodNs(syncPeriod),
-           " ns, REQ/ACK offset ", maxOffset);
-
-    int agreedPeriod, agreedOffset;
-    if (!scsiInitiatorExchangeSDTR(target_id, syncPeriod, maxOffset, &agreedPeriod, &agreedOffset))
+    for (int syncPeriod : syncPeriods)
     {
-        logmsg("-- Using asynchronous transfers");
-        return false;
-    }
+        if (syncPeriod < maxPeriod) continue;
 
-    scsiHostPhySetSyncAgreement(target_id, agreedPeriod, agreedOffset);
+        dbgmsg("---- Negotiating synchronous transfers, period ", scsiInitiatorSyncPeriodNs(syncPeriod),
+               " ns, REQ/ACK offset ", maxOffset);
 
-    // Test that data comes through correctly in synchronous mode
-    uint8_t inquirySync[36];
-    if (!scsiInquiry(target_id, inquirySync) ||
-        memcmp(inquiryRef, inquirySync, sizeof(inquirySync)) != 0)
-    {
-        logmsg("-- Synchronous transfer test failed, reverting to asynchronous transfers");
+        int agreedPeriod, agreedOffset;
+        if (!scsiInitiatorExchangeSDTR(target_id, syncPeriod, maxOffset, &agreedPeriod, &agreedOffset))
+        {
+            logmsg("-- Using asynchronous transfers");
+            return false;
+        }
+
+        // Transfer rate in MT/s
+        int requestedRate = 1000 / scsiInitiatorSyncPeriodNs(syncPeriod);
+        int agreedRate = 1000 / scsiInitiatorSyncPeriodNs(agreedPeriod);
+        if (agreedPeriod > syncPeriod)
+        {
+            logmsg("-- Target slowed synchronous transfers to ", agreedRate, scsiInitiatorSyncRateName(agreedRate),
+                   " from the requested ", requestedRate, scsiInitiatorSyncRateName(requestedRate));
+        }
+        if (agreedOffset < maxOffset)
+        {
+            logmsg("-- Target reduced REQ/ACK offset to ", agreedOffset, " from the requested ", maxOffset);
+        }
+
+        scsiInitiatorSetSyncAgreement(target_id, agreedPeriod, agreedOffset);
+
+        // Test that data comes through correctly in synchronous mode
+        uint8_t inquirySync[36];
+        if (scsiInquiry(target_id, inquirySync) &&
+            memcmp(inquiryRef, inquirySync, sizeof(inquirySync)) == 0)
+        {
+            g_initiator_state.targetSyncVerified[target_id] = true;
+
+            int periodNs = scsiInitiatorSyncPeriodNs(agreedPeriod);
+            int busBytes = 1 << g_initiator_state.targetBusWidth[target_id];
+            logmsg("-- Negotiated synchronous transfers: ", agreedRate, scsiInitiatorSyncRateName(agreedRate),
+                   ", period ", periodNs, " ns, REQ/ACK offset ", agreedOffset,
+                   ", up to ", (busBytes * 1000 + periodNs / 2) / periodNs, " MB/s on ", 8 * busBytes, "-bit bus");
+            return true;
+        }
+
         scsiInitiatorResetSync(target_id);
-        return false;
+
+        // Continue from the next speed slower than what was tested
+        maxPeriod = agreedPeriod + 1;
+        if (maxPeriod > syncPeriods[sizeof(syncPeriods) / sizeof(syncPeriods[0]) - 1])
+        {
+            logmsg("-- Synchronous transfer test at ", agreedRate, scsiInitiatorSyncRateName(agreedRate),
+                   " failed, reverting to asynchronous transfers");
+            return false;
+        }
+        logmsg("-- Synchronous transfer test at ", agreedRate, scsiInitiatorSyncRateName(agreedRate),
+               " failed, trying a slower speed");
     }
 
-    int periodNs = scsiInitiatorSyncPeriodNs(agreedPeriod);
-    int busBytes = 1 << g_initiator_state.targetBusWidth[target_id];
-    logmsg("-- Negotiated synchronous transfers: period ", periodNs, " ns, REQ/ACK offset ", agreedOffset,
-           ", up to ", (busBytes * 1000 + periodNs / 2) / periodNs, " MB/s");
-    return true;
+    logmsg("-- Using asynchronous transfers");
+    return false;
 }
 
 // This uses callbacks to run SD and SCSI transfers in parallel

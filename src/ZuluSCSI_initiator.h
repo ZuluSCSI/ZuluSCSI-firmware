@@ -94,7 +94,8 @@ bool scsiInitiatorSetBusWidth(int target_id, int busWidth);
 
 // Negotiate synchronous transfers up to the speed set by InitiatorMaxSyncSpeed,
 // if the target reports support for them, and test communication.
-// Must be done after bus width negotiation. Reverts to asynchronous on failure.
+// Must be done after bus width negotiation. If the test fails, tries slower
+// speeds down to 5 MT/s, then reverts to asynchronous.
 bool scsiInitiatorNegotiateSync(int target_id);
 
 // Read a block of data from SCSI device and write to file on SD card
