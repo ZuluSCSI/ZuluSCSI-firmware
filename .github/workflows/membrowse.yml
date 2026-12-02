@@ -7,6 +7,7 @@ on:
 jobs:
   setup-environment:
     runs-on: ubuntu-latest
+    if: github.event.repository.private == false
     outputs:
       pio-version: ${{ steps.get-version.outputs.version }}
       python-version: ${{ steps.setup-python-step.outputs.python-version }}
@@ -51,6 +52,7 @@ jobs:
   process-targets:
     needs: setup-environment
     runs-on: ubuntu-latest
+    if: github.event.repository.private == false
     strategy:
       fail-fast: false 
       matrix:
