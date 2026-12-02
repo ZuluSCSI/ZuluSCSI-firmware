@@ -587,15 +587,38 @@ static void readIniSCSIDeviceSetting(scsi_device_settings_t &cfg, const char *se
 
     cfg.nameFromImage =  log_ini_getbool(section, "NameFromImage", cfg.nameFromImage, CONFIGFILE, log_settings);
     cfg.rightAlignStrings =  log_ini_getbool(section, "RightAlignStrings", cfg.rightAlignStrings , CONFIGFILE, log_settings);
+    // ReinsertDisable and ManualMediaLoad are read first: they change the defaults of the
+    // reinsert settings below, which can then still be enabled explicitly
+    // (except under ManualMediaLoad, which is enforced after all settings are read).
+    cfg.reinsertDisable = log_ini_getbool(section, "ReinsertDisable", cfg.reinsertDisable, CONFIGFILE, log_settings);
+    cfg.manualMediaLoad = log_ini_getbool(section, "ManualMediaLoad", cfg.manualMediaLoad, CONFIGFILE, log_settings);
+    if (cfg.manualMediaLoad)
+    {
+        cfg.reinsertDisable = true;
+        cfg.autoAdvanceImage = false;
+    }
+    if (cfg.reinsertDisable)
+    {
+        cfg.reinsertOnInquiry = false;
+        cfg.reinsertAfterEject = false;
+    }
     cfg.reinsertOnInquiry =  log_ini_getbool(section, "ReinsertCDOnInquiry", cfg.reinsertOnInquiry, CONFIGFILE, log_settings);
     cfg.reinsertAfterEject =  log_ini_getbool(section, "ReinsertAfterEject", cfg.reinsertAfterEject, CONFIGFILE, log_settings);
+    cfg.autoAdvanceImage = log_ini_getbool(section, "AutoAdvanceImage", cfg.autoAdvanceImage, CONFIGFILE, log_settings);
     cfg.reinsertImmediately =  log_ini_getbool(section, "ReinsertImmediately", cfg.reinsertImmediately, CONFIGFILE, log_settings);
     cfg.ejectOnStop =  log_ini_getbool(section, "EjectOnStop", cfg.ejectOnStop, CONFIGFILE, log_settings);
     cfg.tapeImageLoop = log_ini_getbool(section, "TapeImageLoop", cfg.tapeImageLoop, CONFIGFILE, log_settings);
     cfg.activityLed = log_ini_getl(section, "ActivityLED", cfg.activityLed, CONFIGFILE, log_settings);
-    cfg.manualTapeLoad = log_ini_getbool(section, "ManualTapeLoad", cfg.manualTapeLoad, CONFIGFILE, log_settings);
     cfg.keepCurrentImageOnBusReset =  log_ini_getbool(section, "KeepCurrentImageOnBusReset", cfg.keepCurrentImageOnBusReset, CONFIGFILE, log_settings);
     cfg.disableMacSanityCheck =  log_ini_getbool(section, "DisableMacSanityCheck", cfg.disableMacSanityCheck, CONFIGFILE, log_settings);
+
+    if (cfg.manualMediaLoad && (cfg.reinsertOnInquiry || cfg.reinsertAfterEject || cfg.autoAdvanceImage))
+    {
+        logmsg("---- ManualMediaLoad is set in [", section, "]: ignoring ReinsertCDOnInquiry, ReinsertAfterEject and AutoAdvanceImage");
+        cfg.reinsertOnInquiry = false;
+        cfg.reinsertAfterEject = false;
+        cfg.autoAdvanceImage = false;
+    }
 
     cfg.sectorSDBegin =  log_ini_getl(section, "SectorSDBegin", cfg.sectorSDBegin, CONFIGFILE, log_settings);
     cfg.sectorSDEnd =  log_ini_getl(section, "SectorSDEnd", cfg.sectorSDEnd, CONFIGFILE, log_settings);
@@ -774,7 +797,9 @@ scsi_system_settings_t *ZuluSCSISettings::initSystem(const char *presetName, boo
     cfgDev.tapeImageLoop = true; // Default: preserve legacy IMG wraparound
     cfgDev.as400TapeModel = 0; // Default AS400_CISC tape: IBM 4100
     cfgDev.activityLed = -1; // Default: activity LED off for network devices only
-    cfgDev.manualTapeLoad = false; // Default: preserve automatic tape changes
+    cfgDev.reinsertDisable = false;
+    cfgDev.autoAdvanceImage = true; // Default: eject switches to the next image
+    cfgDev.manualMediaLoad = false;
 
 
     // System-specific defaults

@@ -54,10 +54,10 @@ jobs:
           cd ZuluSCSI
           python3 utils/test_as400_serial_override.py
 
-      - name: Test manual tape load policy
+      - name: Test manual media load policy
         run: |
           cd ZuluSCSI
-          python3 utils/test_manual_tape_load.py
+          python3 utils/test_manual_media_load.py
 
       - name: Build firmware
         run: |

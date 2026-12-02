@@ -254,7 +254,7 @@ If image file is found but configuration is missing, a default configuration is 
 
 An annotated example config file is available here: [zuluscsi.ini](zuluscsi.ini).
 
-See [Manual tape loading](docs/ManualTapeLoad.md) for the option to leave a tape drive empty after unload.
+See [Manual media loading](docs/ManualMediaLoad.md) for the options to stop automatic reinsertion and image switching, and to leave a removable drive empty after eject.
 
 Performance
 -----------

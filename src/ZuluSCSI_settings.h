@@ -230,7 +230,9 @@ typedef struct __attribute__((__packed__)) scsi_device_settings_t
     uint8_t as400TapeModel; // 0=IBM 4100 (default), 1=TDC 3600 (opt-in)
     // Activity LED on selection: -1 = auto (off for network devices), 0 = off, 1 = on
     int8_t activityLed;
-    bool manualTapeLoad; // tape unload leaves medium absent until operator selects an image
+    bool reinsertDisable;  // ReinsertDisable: ReinsertCDOnInquiry and ReinsertAfterEject default to off
+    bool autoAdvanceImage; // AutoAdvanceImage: eject of a removable device switches to the next image
+    bool manualMediaLoad;       // ManualMediaLoad: eject leaves the drive empty until an operator selects an image
 } scsi_device_settings_t;
 
 

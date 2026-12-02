@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Compile and test the actual manual-tape eject/insert functions from firmware.
+"""Compile and test the actual ManualMediaLoad / AutoAdvanceImage eject and insert
+functions from the firmware.
 
-This is a host-side behavior harness, not an emulation of the AS/400 SCSI bus.
+This is a host-side behavior harness, not an emulation of a SCSI bus.
 The production functions are extracted verbatim and compiled with minimal fake
 device/configuration objects. A full PlatformIO build and real hardware test
 are still required.
@@ -13,6 +14,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 DISK_SOURCE = ROOT / "src/ZuluSCSI_disk.cpp"
+CDROM_SOURCE = ROOT / "src/ZuluSCSI_cdrom.cpp"
 
 
 def extract_function(source, signature):
@@ -71,13 +73,15 @@ struct image_config_t {
     int scsiId = 0;
     int quirks = 0;
     int image_index = 0;
+    int cdrom_events = 0;
     bool ejected = false;
     bool reinsert_after_eject = false;
     bool ejectFixedDiskReadOnly = false;
     bool ejectFixedDiskWriteBlocked = false;
 };
 struct DeviceConfig {
-    bool manualTapeLoad = false;
+    bool manualMediaLoad = false;
+    bool autoAdvanceImage = true;
     bool tapeImageLoop = true;
     bool reinsertImmediately = false;
     int ejectBlinkTimes = 20;
@@ -105,8 +109,6 @@ struct { int state = DISK_PRESENT | DISK_INITIALISED; } blockDev;
 #define unlikely(condition) (condition)
 
 bool scsiDiskTypeIsRemovable(S2S_CFG_TYPE type) { return type != S2S_CFG_FIXED; }
-void cdromCloseTray(image_config_t &img) { img.ejected = false; }
-
 
 int next_switches = 0;
 int rewinds = 0;
@@ -121,16 +123,19 @@ bool switchNextImage(image_config_t &img) {
     img.file.open = true;
     return true;
 }
+void cdromCloseTray(image_config_t &img);
 """
 
 HARNESS_TAIL = r"""
-int main() {
+static DeviceConfig &dev(int id) { return *g_scsi_settings.getDevice(id); }
+
+static void testTape() {
     image_config_t tape;
     scsiDev.target->cfg = &tape;
     tape.file.open = true;
     tape.reinsert_after_eject = true;
     // Default: automatic loading stays enabled and stages a successor.
-    assert(!g_scsi_settings.getDevice(0)->manualTapeLoad);
+    assert(!dev(0).manualMediaLoad && dev(0).autoAdvanceImage);
     doPerformEject(tape);
     assert(next_switches == 1);
     assert(tape.ejected);
@@ -138,8 +143,9 @@ int main() {
     scsiDiskCloseTray(tape);
     assert(!tape.ejected);
 
-    // Manual: host UNLOAD leaves the drive empty, without advancing.
-    g_scsi_settings.getDevice(0)->manualTapeLoad = true;
+    // ManualMediaLoad: host UNLOAD leaves the drive empty, without advancing.
+    dev(0).manualMediaLoad = true;
+    dev(0).autoAdvanceImage = false;
     next_switches = 0;
     tape.file.open = true;
     tape.ejected = false;
@@ -168,59 +174,147 @@ int main() {
     assert(tape.ejected && !tape.file.isOpen());
     assert(next_switches == 0);
 
+    // ReinsertImmediately cannot reinsert a removed medium either.
+    dev(0).reinsertImmediately = true;
+    tape.ejected = false;
+    tape.file.open = true;
+    doPerformEject(tape);
+    assert(tape.ejected && !tape.file.isOpen());
+    dev(0).reinsertImmediately = false;
+
     // Explicit operator choice reopens the image: insertion is now allowed.
-    g_scsi_settings.getDevice(0)->tapeImageLoop = false;
+    dev(0).tapeImageLoop = false;
     tape.image_index = IMAGE_INDEX_MAX + 1; // explicit next already exhausted IMGn
     tape.file.open = true; // successful explicit image open
     tape.reinsert_after_eject = true;
+    // A repeated eject does not throw away the operator's selection.
+    doPerformEject(tape);
+    assert(tape.ejected && tape.file.isOpen() && tape.reinsert_after_eject);
     assert(!doTestUnitReady()); // signal a media transition before becoming ready
     assert(doTestUnitReady());
     assert(!tape.ejected);
     assert(rewinds >= 2);
-
-    // Other removable devices must retain automatic behavior.
-    image_config_t removable;
-    removable.deviceType = S2S_CFG_REMOVABLE;
-    removable.file.open = true;
-    doPerformEject(removable);
-    assert(next_switches == 1 && removable.ejected);
 
     // Manual settings on one target do not affect another tape target.
     image_config_t otherTape;
     otherTape.scsiId = 1;
     otherTape.file.open = true;
     doPerformEject(otherTape);
-    assert(next_switches == 2);
+    assert(next_switches == 1);
 
     // The legacy finite sequence guard still prevents implicit insertion.
     otherTape.ejected = true;
     otherTape.image_index = IMAGE_INDEX_MAX + 1;
-    g_scsi_settings.getDevice(1)->tapeImageLoop = false;
+    dev(1).tapeImageLoop = false;
     scsiDiskCloseTray(otherTape);
     assert(otherTape.ejected);
+}
 
-    std::puts("PASS: manual/default tape media policy and readiness checks");
+static void testRemovable() {
+    // Default removable: eject advances to the next image.
+    image_config_t removable;
+    removable.scsiId = 2;
+    removable.deviceType = S2S_CFG_REMOVABLE;
+    removable.file.open = true;
+    next_switches = 0;
+    doPerformEject(removable);
+    assert(next_switches == 1 && removable.ejected);
+
+    // AutoAdvanceImage = 0: eject keeps the same image, which can be reinserted.
+    image_config_t same;
+    same.scsiId = 3;
+    same.deviceType = S2S_CFG_REMOVABLE;
+    same.file.open = true;
+    dev(3).autoAdvanceImage = false;
+    next_switches = 0;
+    doPerformEject(same);
+    assert(next_switches == 0 && same.ejected && same.file.isOpen());
+    doPerformEject(same); // second eject toggles the tray closed again
+    assert(!same.ejected);
+
+    // ManualMediaLoad on a removable disk empties the drive.
+    image_config_t manual;
+    manual.scsiId = 4;
+    manual.deviceType = S2S_CFG_REMOVABLE;
+    manual.file.open = true;
+    dev(4).manualMediaLoad = true;
+    dev(4).autoAdvanceImage = false;
+    doPerformEject(manual);
+    assert(next_switches == 0 && manual.ejected && !manual.file.isOpen());
+    scsiDiskCloseTray(manual);
+    assert(manual.ejected);
+}
+
+static void testCdrom() {
+    // Default CD-ROM: eject advances to the next image.
+    image_config_t cd;
+    cd.scsiId = 5;
+    cd.deviceType = S2S_CFG_OPTICAL;
+    cd.file.open = true;
+    next_switches = 0;
+    cdromPerformEject(cd);
+    assert(next_switches == 1 && cd.ejected && cd.cdrom_events == 3);
+    cdromPerformEject(cd);
+    assert(!cd.ejected && cd.cdrom_events == 2);
+
+    // AutoAdvanceImage = 0: same disc stays in the tray.
+    dev(5).autoAdvanceImage = false;
+    next_switches = 0;
+    cdromPerformEject(cd);
+    assert(next_switches == 0 && cd.ejected && cd.file.isOpen());
+    cdromCloseTray(cd);
+    assert(!cd.ejected);
+
+    // ManualMediaLoad: disc is removed; START/LOAD, INQUIRY and polling cannot reinsert it.
+    dev(5).manualMediaLoad = true;
+    cdromPerformEject(cd);
+    assert(cd.ejected && !cd.file.isOpen() && !cd.reinsert_after_eject);
+    cdromCloseTray(cd);
+    assert(cd.ejected);
+    cdromPerformEject(cd); // eject button on an empty drive
+    assert(cd.ejected);
+    assert(next_switches == 0);
+
+    // Operator selection reopens the image and the tray can close.
+    cd.file.open = true;
+    cd.reinsert_after_eject = true;
+    cdromCloseTray(cd);
+    assert(!cd.ejected && cd.cdrom_events == 2);
+}
+
+int main() {
+    testTape();
+    testRemovable();
+    testCdrom();
+    std::puts("PASS: ManualMediaLoad / AutoAdvanceImage media policy and readiness checks");
     return 0;
 }
 """
 
 
 def main():
-    source = DISK_SOURCE.read_text()
+    disk = DISK_SOURCE.read_text()
+    cdrom = CDROM_SOURCE.read_text()
     code = (
         HARNESS_HEAD
         + "\n"
-        + extract_function(source, "void scsiDiskCloseTray(")
+        + extract_function(disk, "void scsiDiskManualMediaLoadRemoveMedium(")
         + "\n"
-        + extract_function(source, "void doPerformEject(")
+        + extract_function(disk, "void scsiDiskCloseTray(")
         + "\n"
-        + extract_function(source, "int doTestUnitReady(")
+        + extract_function(disk, "void doPerformEject(")
+        + "\n"
+        + extract_function(disk, "int doTestUnitReady(")
+        + "\n"
+        + extract_function(cdrom, "void cdromCloseTray(")
+        + "\n"
+        + extract_function(cdrom, "void cdromPerformEject(")
         + "\n"
         + HARNESS_TAIL
     )
-    with tempfile.TemporaryDirectory(prefix="manual-tape-") as temp:
-        sourcefile = Path(temp) / "test_manual_tape.cpp"
-        exe = Path(temp) / "test_manual_tape"
+    with tempfile.TemporaryDirectory(prefix="manual-media-load-") as temp:
+        sourcefile = Path(temp) / "test_manual_media_load.cpp"
+        exe = Path(temp) / "test_manual_media_load"
         sourcefile.write_text(code)
         subprocess.run(
             [os.environ.get("CXX", "c++"), "-std=c++17", "-DPLATFORM_AS400",

@@ -1368,21 +1368,20 @@ void scsiDiskCloseTray(image_config_t &img)
     if (img.ejected)
     {
         uint8_t target = img.scsiId & S2S_CFG_TARGET_ID_BITS;
-        if (img.deviceType == S2S_CFG_SEQUENTIAL)
+        const auto *cfg = g_scsi_settings.getDevice(target);
+        if (cfg->manualMediaLoad)
         {
-            const auto *cfg = g_scsi_settings.getDevice(target);
-            if (cfg->manualTapeLoad)
-            {
-                // Only operator selection opens a new backing file after unload.
-                if (!img.file.isOpen())
-                    return;
-            }
-            else if (!cfg->tapeImageLoop && img.image_index > IMAGE_INDEX_MAX)
-            {
-                dbgmsg("------ Tape image sequence exhausted on ID ", (int)target,
-                       "; leaving medium absent");
+            // Only an operator-selected image reopens the backing file after eject.
+            if (!img.file.isOpen())
                 return;
-            }
+        }
+        else if (img.deviceType == S2S_CFG_SEQUENTIAL &&
+                 !cfg->tapeImageLoop && img.image_index > IMAGE_INDEX_MAX)
+        {
+            // A finite tape set remains unloaded after its last IMG entry.
+            dbgmsg("------ Tape image sequence exhausted on ID ", (int)target,
+                   "; leaving medium absent");
+            return;
         }
         dbgmsg("------ Device close tray on ID ", (int)target);
         img.ejected = false;
@@ -1418,6 +1417,17 @@ void scsiDiskCloseTray(image_config_t &img)
 }
 
  
+// ManualMediaLoad: take the medium out of an ejected drive. Closing the backing
+// file keeps host LOAD/START, INQUIRY, status polling, the eject button and
+// bus reset from reinserting it; only an operator-selected image reopens it.
+void scsiDiskManualMediaLoadRemoveMedium(image_config_t &img)
+{
+    logmsg("ManualMediaLoad: ejected media on SCSI ID ", (int)(img.scsiId & S2S_CFG_TARGET_ID_BITS),
+           ", drive stays empty until an image is selected");
+    img.reinsert_after_eject = false;
+    img.file.close();
+}
+
 // Eject and switch image
 void doPerformEject(image_config_t &img)
 {
@@ -1455,29 +1465,21 @@ void doPerformEject(image_config_t &img)
     }
     else
     {
-        // In manual tape mode, UNLOAD must neither select another cartridge
-        // nor permit the previous one to be reinserted by host polling.
-        // Keep the SCSI target and image directory available to the media UI.
-        if (img.deviceType == S2S_CFG_SEQUENTIAL &&
-            g_scsi_settings.getDevice(target)->manualTapeLoad)
-        {
-            if (!img.ejected)
-                logmsg("ManualTapeLoad: unloaded tape on SCSI ID ", (int)target,
-                       "; waiting for operator selection");
-            img.ejected = true;
-            img.reinsert_after_eject = false;
-            img.file.close();
-            return;
-        }
+        const auto *cfg = g_scsi_settings.getDevice(target);
         if (!img.ejected)
         {
             blink_cancel();
-            blinkStatus(g_scsi_settings.getDevice(target)->ejectBlinkTimes, g_scsi_settings.getDevice(target)->ejectBlinkPeriod);;
+            blinkStatus(cfg->ejectBlinkTimes, cfg->ejectBlinkPeriod);
             dbgmsg("------ Device open tray on ID ", (int)target);
             img.ejected = true;
-            if (!switchNextImage(img) &&
+            if (cfg->manualMediaLoad)
+            {
+                scsiDiskManualMediaLoadRemoveMedium(img);
+            }
+            else if (cfg->autoAdvanceImage &&
+                !switchNextImage(img) &&
                 img.deviceType == S2S_CFG_SEQUENTIAL &&
-                !g_scsi_settings.getDevice(target)->tapeImageLoop &&
+                !cfg->tapeImageLoop &&
                 img.image_index > IMAGE_INDEX_MAX)
             {
                 // The host unloaded the last tape. Close its file so the
@@ -1486,15 +1488,17 @@ void doPerformEject(image_config_t &img)
                 logmsg("Tape image sequence exhausted on ID ", (int)target,
                        "; no next image, medium remains absent");
             }
-            if (g_scsi_settings.getDevice(target)->reinsertImmediately)
+            if (cfg->reinsertImmediately)
             {
                 scsiDiskCloseTray(img);
             }
         }
-        else
+        else if (!cfg->manualMediaLoad)
         {
             scsiDiskCloseTray(img);
         }
+        // ManualMediaLoad: a repeated eject leaves the drive as it is, so an image
+        // the operator has already selected stays selected.
     }
 }
 
@@ -5185,7 +5189,9 @@ void scsiDiskReset()
             // rewind drive
             tapeRewind(img, i);
         }
-        else  if (img.deviceType == S2S_CFG_OPTICAL && !g_scsi_settings.getDevice(i)->keepCurrentImageOnBusReset)
+        else  if (img.deviceType == S2S_CFG_OPTICAL &&
+                  !g_scsi_settings.getDevice(i)->keepCurrentImageOnBusReset &&
+                  !g_scsi_settings.getDevice(i)->manualMediaLoad)
         {
             // Reinsert any ejected CD-ROMs on BUS RESET and restart from first image
             cdromReinsertFirstImage(img);
