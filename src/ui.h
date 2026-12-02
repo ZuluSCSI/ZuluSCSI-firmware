@@ -58,6 +58,15 @@ extern "C" void binCueInUse(int target_idx, const char *foldername);
 extern "C" void initUIDisplay();
 extern "C" void initUIPostSDInit(bool cardPresent);
 
+// ControlBoardEEPROMProgramming = 1: read the first ZULUCONTROLBOARDEEPROM*.ini file in the
+// root of the SD card. Called once the settings have been read from the SD card.
+// \returns true when control boards are to be programmed, instead of SCSI being started
+extern "C" bool controlBoardEEPROMInit();
+// Programming: read the control board EEPROM every so often, and when its contents don't match
+// the .ini file, write the .ini file's contents to it. Once it matches, show the ZuluSCSI logo
+// on the board's display and log the changes on its inputs. Called from the programming loop.
+extern "C" void controlBoardEEPROMPoll();
+
 extern "C" void initScreens();
 
 extern bool g_controlBoardEnabled;

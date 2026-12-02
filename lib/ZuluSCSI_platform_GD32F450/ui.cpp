@@ -29,6 +29,8 @@ extern "C" void setFolder(int target_idx, const char *path) {}
 extern "C" void binCueInUse(int target_idx, const char *foldername) {}
 extern "C" void initUIDisplay() {}
 extern "C" void initUIPostSDInit(bool cardPresent) {}
+extern "C" bool controlBoardEEPROMInit() { return false; }
+extern "C" void controlBoardEEPROMPoll() {}
 
 bool g_controlBoardEnabled = false;
 bool g_displayEnabled = false;

@@ -41,6 +41,7 @@
 #include "InitiatorMainScreen.h"
 #include "ScreenSaver.h"
 #include "UISDNavigator.h"
+#include "ControlBoardEEPROM.h"
 
 #define TOTAL_CONTROL_BOARD_BUTTONS 3
 
@@ -49,6 +50,7 @@
 #define SCREEN_HEIGHT_COMPACT 32 // OLED display height of the 128x32 option, in pixels
 #define OLED_RESET     -1 // Reset pin # (or -1 if sharing Arduino reset pin)
 #define SCREEN_ADDRESS 0x3C ///< See datasheet for Address; 0x3D for 128x64, 0x3C for 128x32
+#define EXPANDER_ADDRESS 0x3F // PCA9554A I/O expander for the rotary encoder and buttons
 
 extern bool g_sdcard_present;
 extern bool g_romdrive_active;
@@ -143,7 +145,13 @@ static struct
 } g_uiAutoCloseMsgBox;
 
 
-int g_pcaAddr = 0x3F;
+int g_controls_i2c_addr = EXPANDER_ADDRESS;
+
+// Set from the control board EEPROM at boot, when it has one
+static uint8_t g_screenAddress = SCREEN_ADDRESS;
+static uint8_t g_eepromDisplayHeight = 0; // 0 when the EEPROM doesn't give a size the screens can draw
+static bool g_eepromFlipDisplay = false;
+static uint8_t g_disabledInputPins = 0; // expander inputs the EEPROM says aren't used, read as not pressed
 
 bool g_controlBoardEnabled = false;
 bool g_displayEnabled = false;
@@ -415,7 +423,7 @@ static bool isTypeRemovable(S2S_CFG_TYPE type)
 
 bool initControlBoardI2C()
 {
-  g_wire.beginTransmission(g_pcaAddr);
+  g_wire.beginTransmission(g_controls_i2c_addr);
   uint8_t  res = g_wire.endTransmission();
   return res == 0;
 }
@@ -425,17 +433,18 @@ uint8_t getValue()
 {
   uint8_t input_byte = 0xFF;
 
-  g_wire.beginTransmission(g_pcaAddr);
+  g_wire.beginTransmission(g_controls_i2c_addr);
   g_wire.write(0);
   g_wire.endTransmission();
 
-  g_wire.requestFrom(g_pcaAddr, 1);
-  while(g_wire.available()) 
+  g_wire.requestFrom(g_controls_i2c_addr, 1);
+  while(g_wire.available())
   {
     input_byte = g_wire.read();
   }
-  
-  return input_byte;
+
+  // The inputs are active low
+  return input_byte | g_disabledInputPins;
 }
 
 uint8_t getBrightness()
@@ -451,6 +460,124 @@ void enableScreen(bool state)
     g_display->ssd1306_command(state ? brightness : 0);
 }
 
+// A 7 bit I2C address that isn't reserved
+static bool isValidI2CAddress(uint8_t address)
+{
+    return address >= 0x08 && address <= 0x77;
+}
+
+/**
+ * Use what a control board EEPROM says: which display the board has, where its display and I/O
+ * expander are, and which of the expander's inputs are used, see ControlBoardEEPROM.h. Anything
+ * the screens can't use keeps its default. ControlBoardDisplaySize and ControlBoardFlipDisplay
+ * in zuluscsi.ini override the EEPROM, see configuredDisplayHeight() and configuredFlipDisplay().
+ */
+void controlBoardApplyEEPROM(const zulucontrolboard_eeprom_t *config)
+{
+    g_screenAddress = SCREEN_ADDRESS;
+    g_eepromDisplayHeight = 0;
+    g_eepromFlipDisplay = false;
+    g_controls_i2c_addr = EXPANDER_ADDRESS;
+    g_disabledInputPins = 0;
+
+    // [Display]: I2C (1), SSD1306 (1)
+    if (config->displayCommunication != 1 || config->displayType != 1)
+    {
+        logmsg("Control board EEPROM: display communication ", (int)config->displayCommunication,
+               " and type ", (int)config->displayType, " aren't supported, only I2C (1) and SSD1306 (1)");
+    }
+    else
+    {
+        if (isValidI2CAddress(config->displayAddress))
+        {
+            g_screenAddress = config->displayAddress;
+        }
+        else
+        {
+            logmsg("Control board EEPROM: display address ", config->displayAddress, " isn't valid, using ",
+                   (uint8_t)SCREEN_ADDRESS);
+        }
+
+        if (config->displayWidth == SCREEN_WIDTH
+            && (config->displayHeight == SCREEN_HEIGHT || config->displayHeight == SCREEN_HEIGHT_COMPACT))
+        {
+            g_eepromDisplayHeight = config->displayHeight;
+        }
+        else
+        {
+            logmsg("Control board EEPROM: display size ", (int)config->displayWidth, "x", (int)config->displayHeight,
+                   " isn't supported, only ", (int)SCREEN_WIDTH, "x", (int)SCREEN_HEIGHT, " and ",
+                   (int)SCREEN_WIDTH, "x", (int)SCREEN_HEIGHT_COMPACT);
+        }
+
+        // Settings bit 0: flip the display
+        g_eepromFlipDisplay = config->displaySettings.bits.flipDisplay;
+        if (g_eepromDisplayHeight != 0)
+        {
+            logmsg("Control board EEPROM: SSD1306 display at I2C address ", g_screenAddress, ", ",
+                   (int)SCREEN_WIDTH, "x", (int)g_eepromDisplayHeight, g_eepromFlipDisplay ? ", flipped" : "");
+        }
+        else
+        {
+            logmsg("Control board EEPROM: SSD1306 display at I2C address ", g_screenAddress,
+                   g_eepromFlipDisplay ? ", flipped" : "");
+        }
+    }
+
+    // [Control]: I2C (1)
+    if (config->controlCommunication != 1)
+    {
+        logmsg("Control board EEPROM: control communication ", (int)config->controlCommunication,
+               " isn't supported, only I2C (1)");
+        return;
+    }
+    if (isValidI2CAddress(config->controlAddress))
+    {
+        g_controls_i2c_addr = config->controlAddress;
+    }
+    else
+    {
+        logmsg("Control board EEPROM: I/O expander address ", config->controlAddress, " isn't valid, using ",
+               (uint8_t)EXPANDER_ADDRESS);
+    }
+
+    // Enabled bits: 0 rotary, 1 rotary button, 2 user button (EXP_USER_PIN),
+    // 3 eject button (EXP_EJECT_PIN)
+    uint16_t enabled = config->controlEnabled;
+    if (!(enabled & (1 << 0))) g_disabledInputPins |= (1 << EXP_ROT_A_PIN) | (1 << EXP_ROT_B_PIN);
+    if (!(enabled & (1 << 1))) g_disabledInputPins |= (1 << EXP_ROT_PIN);
+    if (!(enabled & (1 << 2))) g_disabledInputPins |= (1 << EXP_USER_PIN);
+    if (!(enabled & (1 << 3))) g_disabledInputPins |= (1 << EXP_EJECT_PIN);
+    logmsg("Control board EEPROM: I/O expander at I2C address ", (uint8_t)g_controls_i2c_addr, ", rotary ",
+           (enabled & (1 << 0)) ? "on" : "off", ", rotary button ", (enabled & (1 << 1)) ? "on" : "off",
+           ", user button ", (enabled & (1 << 2)) ? "on" : "off", ", eject button ",
+           (enabled & (1 << 3)) ? "on" : "off");
+}
+
+/**
+ * Called at boot, before the display is looked for: a control board with an EEPROM says what
+ * it has. Without an EEPROM the defaults stay.
+ */
+static void readControlBoardEEPROM()
+{
+    zulucontrolboard_eeprom_t config;
+    bool found = controlBoardEEPROMReadConfig(&config);
+    if (!found && g_i2c_bus_speed != STANDARD_I2C_CLK_SPEED)
+    {
+        g_wire.setClock(STANDARD_I2C_CLK_SPEED);
+        found = controlBoardEEPROMReadConfig(&config);
+        g_wire.setClock(g_i2c_bus_speed);
+    }
+    if (!found)
+    {
+        dbgmsg("No control board EEPROM with the magic byte ", (uint8_t)ZULUCONTROLBOARD_EEPROM_MAGIC_BYTE,
+               " at I2C address ", (uint8_t)ZULUCONTROLBOARD_EEPROM_ADDRESS);
+        return;
+    }
+    logmsg("Control board EEPROM version ", (int)config.version, " found");
+    controlBoardApplyEEPROM(&config);
+}
+
 bool initScreenHardware()
 {
     // Setting the drive strength seems to help the I2C bus with the Pico W controller and the controller OLED display
@@ -460,18 +587,20 @@ bool initScreenHardware()
 
     g_wire.begin();
 
-    dbgmsg("Checking for I2C Display");
-
     if (g_i2c_bus_speed != STANDARD_I2C_CLK_SPEED)
     {
         g_i2c_bus_speed = FAST_I2C_CLK_SPEED;
     }
     g_wire.setClock(g_i2c_bus_speed);
 
+    readControlBoardEEPROM();
+
+    dbgmsg("Checking for I2C Display");
+
     uint32_t test_i2c_bus_speed = g_i2c_bus_speed;
     while (true)
     {
-        g_wire.beginTransmission(SCREEN_ADDRESS);
+        g_wire.beginTransmission(g_screenAddress);
         if (g_wire.endTransmission() != 0)
         {
             if (test_i2c_bus_speed == STANDARD_I2C_CLK_SPEED)
@@ -489,16 +618,23 @@ bool initScreenHardware()
         else
             break;
     }
+    // The size from the control board EEPROM, or 128x64 until the settings are read
+    g_displayHeight = g_eepromDisplayHeight != 0 ? g_eepromDisplayHeight : SCREEN_HEIGHT;
 #if ZULUSCSI_RESERVED_SRAM_LEN > 0
     uint8_t *object_addr = reserve_buffer_align(sizeof(Adafruit_SSD1306), 4);
-    g_display = new (object_addr) Adafruit_SSD1306(SCREEN_WIDTH, SCREEN_HEIGHT, &g_wire, OLED_RESET);
+    g_display = new (object_addr) Adafruit_SSD1306(SCREEN_WIDTH, g_displayHeight, &g_wire, OLED_RESET);
 #else
     g_display = &allocated_g_display;
+    if (g_displayHeight != SCREEN_HEIGHT)
+    {
+        g_display->~Adafruit_SSD1306();
+        new (g_display) Adafruit_SSD1306(SCREEN_WIDTH, g_displayHeight, &g_wire, OLED_RESET);
+    }
 #endif
 
- 
+
     // SSD1306_SWITCHCAPVCC = generate display voltage from 3.3V internally
-    if(!g_display->begin(SSD1306_SWITCHCAPVCC, SCREEN_ADDRESS)) 
+    if(!g_display->begin(SSD1306_SWITCHCAPVCC, g_screenAddress))
     {
         logmsg("Failed to initialize Display. Disabling Control Board functionality");
 
@@ -521,12 +657,28 @@ bool initScreenHardware()
     return true;
 }
 
-// Display height in pixels selected by the ControlBoardDisplaySize setting, the height the
-// screens are drawn at
+// Display height in pixels the screens are drawn at: from the ControlBoardDisplaySize setting
+// when it is in the .ini file, otherwise from the control board EEPROM, otherwise 128x64
 static uint8_t configuredDisplayHeight()
 {
     scsi_system_settings_t *cfg = g_scsi_settings.getSystem();
+    if (!cfg->controlBoardDisplaySizeSet && g_eepromDisplayHeight != 0)
+    {
+        return g_eepromDisplayHeight;
+    }
     return cfg->controlBoardDisplaySize == CONTROL_BOARD_DISPLAY_128X64 ? SCREEN_HEIGHT : SCREEN_HEIGHT_COMPACT;
+}
+
+// Whether the display is turned around: from the ControlBoardFlipDisplay setting when it is in
+// the .ini file, otherwise from the control board EEPROM's display settings bit 0
+static bool configuredFlipDisplay()
+{
+    scsi_system_settings_t *cfg = g_scsi_settings.getSystem();
+    bool flip = cfg->controlBoardFlipDisplaySet ? cfg->controlBoardFlipDisplay : g_eepromFlipDisplay;
+#if defined(ZULUSCSI_BLASTER)
+    flip = flip || !gpio_get(GPIO_INT);
+#endif
+    return flip;
 }
 
 // ControlBoardDisplaySize = 128x32on64: the 128x32 screens in the middle of a 128x64 panel
@@ -567,7 +719,7 @@ static void centerCompactOnTallPanel()
     while (remaining > 0)
     {
         int count = remaining < 16 ? remaining : 16;
-        g_wire.beginTransmission(SCREEN_ADDRESS);
+        g_wire.beginTransmission(g_screenAddress);
         g_wire.write((uint8_t)0x40); // data follows
         for (int i = 0; i < count; i++)
         {
@@ -589,6 +741,8 @@ static bool applyDisplaySize()
     uint8_t height = configuredDisplayHeight();
     if (height == g_displayHeight)
     {
+        // A 128x32 display from the EEPROM with ControlBoardDisplaySize = 128x32on64
+        centerCompactOnTallPanel();
         return true;
     }
 
@@ -596,7 +750,7 @@ static bool applyDisplaySize()
     new (g_display) Adafruit_SSD1306(SCREEN_WIDTH, height, &g_wire, OLED_RESET);
 
     // The I2C bus is already running, don't let the library begin it again
-    if (!g_display->begin(SSD1306_SWITCHCAPVCC, SCREEN_ADDRESS, true, false))
+    if (!g_display->begin(SSD1306_SWITCHCAPVCC, g_screenAddress, true, false))
     {
         logmsg("Failed to initialize ", (int)SCREEN_WIDTH, "x", (int)height, " Display. Disabling Control Board functionality");
         g_displayEnabled = false;
@@ -627,13 +781,156 @@ static bool applyDisplaySize()
  */
 static void resetDisplay()
 {
-    g_display->begin(SSD1306_SWITCHCAPVCC, SCREEN_ADDRESS, false, false);
+    g_display->begin(SSD1306_SWITCHCAPVCC, g_screenAddress, false, false);
     centerCompactOnTallPanel();
     enableScreen(true);
     if (g_activeScreen != NULL)
     {
         g_activeScreen->forceDraw();
     }
+}
+
+static bool g_logoShown = false; // ControlBoardEEPROMProgramming: the display shows the logo
+
+// Size 1 text, centred between x = left and the right edge
+static void drawCenteredText(const char *text, int left, int y)
+{
+    int x = left + (SCREEN_WIDTH - left - (int)strlen(text) * 6) / 2;
+    g_display->setCursor(x < left ? left : x, y);
+    g_display->print(text);
+}
+
+/**
+ * ControlBoardEEPROMProgramming: the ZuluSCSI logo and up to two lines of text, which go next
+ * to it on a 128x32 display, as on the compact splash screen, and under it on a 128x64 display
+ */
+static void drawLogoScreen(const char *line1, const char *line2)
+{
+    g_display->clearDisplay();
+    g_display->setTextSize(1);
+    g_display->setTextColor(SSD1306_WHITE);
+    g_display->setTextWrap(false);
+    if (g_displayHeight <= SCREEN_HEIGHT_COMPACT)
+    {
+        // The logo's right most pixel is at x = 62
+        g_display->drawBitmap(0, 1, icon_zuluscsi_mini, 64, 31, WHITE);
+        if (line2[0] == '\0')
+        {
+            drawCenteredText(line1, 63, 12);
+        }
+        else
+        {
+            drawCenteredText(line1, 63, 7);
+            drawCenteredText(line2, 63, 17);
+        }
+    }
+    else
+    {
+        g_display->drawBitmap(6, 0, icon_zuluscsi, 115, 56, WHITE);
+        char text[40];
+        snprintf(text, sizeof(text), "%s%s%s", line1, line2[0] != '\0' ? " " : "", line2);
+        drawCenteredText(text, 0, 56);
+    }
+    g_display->display();
+}
+
+/**
+ * ControlBoardEEPROMProgramming: start the display of a control board that was just connected,
+ * as controlBoardApplyEEPROM() set it up, and show the ZuluSCSI logo on it.
+ * \returns false if the display isn't answering
+ */
+bool controlBoardShowLogo()
+{
+    g_logoShown = false;
+    g_rotary_state = ROTARY_TICK_000; // a new board, see controlBoardRotaryStep()
+
+    g_wire.beginTransmission(g_screenAddress);
+    if (g_wire.endTransmission() != 0)
+    {
+        logmsg("Control board display at I2C address ", g_screenAddress, " isn't answering");
+        return false;
+    }
+
+    uint8_t height = configuredDisplayHeight();
+#if ZULUSCSI_RESERVED_SRAM_LEN > 0
+    if (g_display == nullptr)
+    {
+        // There was no display at boot
+        uint8_t *object_addr = reserve_buffer_align(sizeof(Adafruit_SSD1306), 4);
+        g_display = new (object_addr) Adafruit_SSD1306(SCREEN_WIDTH, height, &g_wire, OLED_RESET);
+    }
+#else
+    g_display = &allocated_g_display;
+#endif
+    // Built again for every board, the display it was built for may have been a different size
+    g_display->~Adafruit_SSD1306();
+    new (g_display) Adafruit_SSD1306(SCREEN_WIDTH, height, &g_wire, OLED_RESET);
+
+    // The I2C bus is already running, don't let the library begin it again
+    if (!g_display->begin(SSD1306_SWITCHCAPVCC, g_screenAddress, true, false))
+    {
+        logmsg("Failed to initialize the ", (int)SCREEN_WIDTH, "x", (int)height, " control board display");
+        return false;
+    }
+    g_displayHeight = height;
+    centerCompactOnTallPanel();
+    bool flip = configuredFlipDisplay();
+    g_display->setRotation(flip ? 2 : 0);
+    enableScreen(true);
+
+    drawLogoScreen("EEPROM OK", "");
+    g_logoShown = true;
+
+    logmsg("Control board display at I2C address ", g_screenAddress, " shows the ZuluSCSI logo, ",
+           (int)SCREEN_WIDTH, "x", (int)height, compactOnTallPanel() ? " in the middle of 128x64" : "",
+           flip ? ", flipped" : "");
+    return true;
+}
+
+/**
+ * ControlBoardEEPROMProgramming: change the text next to or under the logo, after
+ * controlBoardShowLogo() has shown it
+ */
+void controlBoardShowText(const char *line1, const char *line2)
+{
+    if (g_logoShown)
+    {
+        drawLogoScreen(line1, line2);
+    }
+}
+
+/**
+ * ControlBoardEEPROMProgramming: follow the rotary encoder through its inputs, as the screens do
+ * \returns 1 or -1 when it has turned a detent, 0 otherwise
+ */
+int controlBoardRotaryStep(uint8_t inputs)
+{
+    uint8_t chan_a = 1 & (inputs >> EXP_ROT_A_PIN);
+    uint8_t chan_b = 1 & (inputs >> EXP_ROT_B_PIN);
+    g_rotary_state = rotary_transition_lut[g_rotary_state & 0x0F][chan_b << 1 | chan_a];
+    switch (g_rotary_state & 0x30)
+    {
+        case ROTARY_DIR_CW:  return 1;
+        case ROTARY_DIR_CCW: return -1;
+        default:             return 0;
+    }
+}
+
+/**
+ * Read the I/O expander's inputs as they are, including the ones the EEPROM says aren't used.
+ * They are active low.
+ * \returns false if the expander isn't answering
+ */
+bool controlBoardReadInputs(uint8_t *inputs)
+{
+    g_wire.beginTransmission(g_controls_i2c_addr);
+    g_wire.write((uint8_t)0); // input port register
+    if (g_wire.endTransmission() != 0 || g_wire.requestFrom(g_controls_i2c_addr, 1) != 1)
+    {
+        return false;
+    }
+    *inputs = g_wire.read();
+    return true;
 }
 
 bool initControlBoardHardware()
@@ -661,11 +958,7 @@ bool initControlBoardHardware()
     scsi_system_settings_t *cfg = g_scsi_settings.getSystem();
 
     g_display->setTextWrap(false);
-#if defined(ZULUSCSI_BLASTER) 
-    if (cfg->controlBoardFlipDisplay || !gpio_get(GPIO_INT))
-#else
-    if (cfg->controlBoardFlipDisplay)
-#endif
+    if (configuredFlipDisplay())
     {
         g_display->setRotation(2);
     }
@@ -702,11 +995,11 @@ void checkButton(uint8_t input_byte, int index)
     switch(index)
     {
         case 0:
-            mask = EXP_EJECT_PIN;
+            mask = EXP_USER_PIN;
             break;
 
         case 1:
-            mask = EXP_INSERT_PIN;
+            mask = EXP_EJECT_PIN;
             break;
 
         case 2:

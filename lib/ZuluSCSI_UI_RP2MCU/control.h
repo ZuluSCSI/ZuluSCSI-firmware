@@ -38,11 +38,11 @@
 #include "control_global.h"
 
 // GPIO Expansion bus pins IO0-IO7
-#define EXP_ROT_A_PIN   0
-#define EXP_ROT_B_PIN   1
-#define EXP_EJECT_PIN   2
-#define EXP_ROT_PIN     5
-#define EXP_INSERT_PIN  3
+#define EXP_ROT_A_PIN 0
+#define EXP_ROT_B_PIN 1
+#define EXP_USER_PIN  2
+#define EXP_ROT_PIN   5
+#define EXP_EJECT_PIN 3
 
 typedef enum
 {

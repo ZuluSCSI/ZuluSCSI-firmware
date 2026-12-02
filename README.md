@@ -745,13 +745,15 @@ Control Board Config
 
 - `ControlBoardReverseRotary` - Some encoders work in the opposite direction, if you experience that, set this to 1
 
-- `ControlBoardFlipDisplay` - Rotates the screen 180 degrees. set this to 1 to flip
+- `ControlBoardFlipDisplay` - Rotates the screen 180 degrees. set this to 1 to flip. When it is set, it overrides the control board's EEPROM
 
 - `ControlBoardDimDisplay` - if set to 1, then the screen will be a bit dimmer
 
-- `ControlBoardDisplaySize` - Size of the SSD1306 OLED display, either `128x64` (default) or `128x32`. The 128x32 size uses compact versions of all the screens. `128x32on64` shows the compact 128x32 screens in the middle of a 128x64 display. The size is read when the control board starts, so a change needs a reboot
+- `ControlBoardDisplaySize` - Size of the SSD1306 OLED display, either `128x64` (default) or `128x32`. The 128x32 size uses compact versions of all the screens. `128x32on64` shows the compact 128x32 screens in the middle of a 128x64 display. The size is read when the control board starts, so a change needs a reboot. When it is set, it overrides the size in the control board's EEPROM
 
   ![128x32on64](screenshots/control_board/display-128x32on64.png)
+
+- `ControlBoardEEPROMProgramming` - Set to 1 to program control board EEPROMs instead of being a SCSI device, see [Control board EEPROM](#control-board-eeprom)
 
 - `ControlBoardTextScrollRate` - How many characters at a time a long image name moves on the control board's Device screen and flat browser, from 1 to 10, default 3. It can also be changed from the settings screen until the next reboot
 
@@ -770,6 +772,46 @@ Control Board Config
 
 ![Image screen saver on 128x64](screenshots/control_board/screensaver-image-128x64.png) ![Image screen saver on 128x32](screenshots/control_board/screensaver-image-128x32.png)
 
+
+Control Board EEPROM
+--------------------
+A control board can have an AT24C01D EEPROM at I2C address 0x50 that describes it. At boot, when the EEPROM starts with the magic byte 0xCB, the ZuluSCSI uses it for:
+
+- the display's I2C address, and its size, 128x64 or 128x32. The display then starts at the right size even without an SD card
+- whether the display is flipped
+- the I/O expander's I2C address
+- which of the expander's inputs are used: the rotary encoder, the rotary button, the eject button and the user button. An input that isn't enabled is never seen as pressed or turned
+
+Anything the EEPROM doesn't have, or that the screens can't use, keeps the default: an SSD1306 at 0x3C, 128x64, not flipped, and the expander at 0x3F with all the inputs used. `ControlBoardDisplaySize` and `ControlBoardFlipDisplay` in `zuluscsi.ini` always override the EEPROM.
+
+To program EEPROMs, put a file whose name starts with `ZuluControlBoardEEPROM` and ends in `.ini` in the root folder of the SD card, such as `ZuluControlBoardEEPROM-128x32.ini`, and set `ControlBoardEEPROMProgramming = 1` in `zuluscsi.ini`. The first such file found is used. Its settings are turned into 64 bytes, with 16 bit values little endian:
+
+| Bytes | Section | Key | Size |
+|---|---|---|---|
+| 0 | `[ZuluControlBoard]` | `MagicByte` (0xCB if it isn't set) | 8 bit |
+| 1 | `[ZuluControlBoard]` | `Version` | 8 bit |
+| 2 | `[Display]` | `Communication`, 1 = I2C | 8 bit |
+| 3 | `[Display]` | `Address` | 8 bit |
+| 4 | `[Display]` | `Type`, 1 = SSD1306 | 8 bit |
+| 5 | `[Display]` | `Settings`, bit 0 = flip display | 8 bit |
+| 6-7 | `[Display]` | `Width` | 16 bit |
+| 8-9 | `[Display]` | `Height` | 16 bit |
+| 10 | `[Display]` | `Colors` | 8 bit |
+| 11 | `[Display]` | `Bit_Depth` | 8 bit |
+| 12-13 | `[Display]` | `Brightness` | 16 bit |
+| 14-31 | | reserved, 0 | |
+| 32 | `[Control]` | `Communication`, 1 = I2C | 8 bit |
+| 33 | `[Control]` | `Address` | 8 bit |
+| 34 | `[Control]` | `Mapping`, 1 = standard | 8 bit |
+| 35-36 | `[Control]` | `Enabled`, bit 0 rotary, 1 rotary button, 2 eject button, 3 user button | 16 bit |
+| 37 | `[Control]` | `Rotary_Ticks` | signed 8 bit |
+| 38-63 | | reserved, 0 | |
+
+Values are decimal, or hex with a `0x` prefix. A key that isn't in the file is 0, and a value that isn't a number or doesn't fit stops the programming, the log says which.
+
+With a good file, the ZuluSCSI boots into programming mode instead of starting SCSI, and stays in it until `ControlBoardEEPROMProgramming` is set back to 0. USB mass storage mode still comes first when the ZuluSCSI boots into it, so the files on the SD card can be changed over USB. When it exits, `zuluscsi.ini` and the `ZuluControlBoardEEPROM*.ini` file are read again: programming starts with the new file, or SCSI starts if `ControlBoardEEPROMProgramming` is now 0. Turning programming on over USB while SCSI is running takes effect at the next boot. Programming mode reads the EEPROM every half second. When the EEPROM doesn't match the file, the file's 64 bytes are written to it and read back to check them, and the log says whether that worked. Control boards can be connected one after another, each is programmed once. One that fails isn't written again until it has been disconnected.
+
+Once a board's EEPROM matches the file, its display shows the ZuluSCSI logo, using the display settings in the file, with `EEPROM OK` next to it, so the board can be tested. Pressing or releasing a button shows it there, such as `Eject pressed`, and turning the rotary encoder shows how many detents it has turned, such as `Rotary +3`. Every change on the I/O expander's inputs is also logged, such as `Control board inputs 0xDF: rotary button pressed`. A board in normal use reads the new settings the next time the ZuluSCSI boots with it.
 
 ZuluControl-firmware
 ----------------------

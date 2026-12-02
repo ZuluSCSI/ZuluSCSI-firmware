@@ -706,6 +706,9 @@ scsi_system_settings_t *ZuluSCSISettings::initSystem(const char *presetName, boo
     cfgSys.controlBoardDisplaySize = CONTROL_BOARD_DISPLAY_128X64;
     cfgSys.controlBoardTextScrollRate = 3;
     cfgSys.controlBoardCacheAlphabetical = true;
+    cfgSys.controlBoardEEPROMProgramming = false;
+    cfgSys.controlBoardDisplaySizeSet = false;
+    cfgSys.controlBoardFlipDisplaySet = false;
     cfgSys.useFATAllocSize = false;
 #ifdef ZULUSCSI_MCU_RP20XX
     cfgSys.enableCDAudio = false;
@@ -918,8 +921,13 @@ scsi_system_settings_t *ZuluSCSISettings::initSystem(const char *presetName, boo
     cfgSys.controlBoardDisable =  log_ini_getbool("SCSI", "ControlBoardDisable", cfgSys.controlBoardDisable, CONFIGFILE, log_settings);
     cfgSys.controlBoardCache =  log_ini_getbool("SCSI", "ControlBoardCache", cfgSys.controlBoardCache, CONFIGFILE, log_settings);
     cfgSys.controlBoardCacheAlphabetical = log_ini_getbool("SCSI", "ControlBoardCacheAlphabetical", cfgSys.controlBoardCacheAlphabetical, CONFIGFILE, log_settings);
+    cfgSys.controlBoardEEPROMProgramming = log_ini_getbool("SCSI", "ControlBoardEEPROMProgramming", cfgSys.controlBoardEEPROMProgramming, CONFIGFILE, log_settings);
     cfgSys.controlBoardReverseRotary =  log_ini_getbool("SCSI", "ControlBoardReverseRotary", cfgSys.controlBoardReverseRotary, CONFIGFILE, log_settings);
     cfgSys.controlBoardFlipDisplay =  log_ini_getbool("SCSI", "ControlBoardFlipDisplay", cfgSys.controlBoardFlipDisplay, CONFIGFILE, log_settings);
+    if (ini_haskey("SCSI", "ControlBoardFlipDisplay", CONFIGFILE))
+    {
+        cfgSys.controlBoardFlipDisplaySet = true;
+    }
     cfgSys.controlBoardDimDisplay =  log_ini_getbool("SCSI", "ControlBoardDimDisplay", cfgSys.controlBoardDimDisplay, CONFIGFILE, log_settings);
     cfgSys.controlBoardScreenSaverTimeSec =  log_ini_getl("SCSI", "ControlBoardScreenSaverTimeSec", cfgSys.controlBoardScreenSaverTimeSec, CONFIGFILE, log_settings);
     cfgSys.controlBoardScreenSaverStyle =  log_ini_getl("SCSI", "ControlBoardScreenSaverStyle", cfgSys.controlBoardScreenSaverStyle, CONFIGFILE, log_settings);
@@ -929,6 +937,7 @@ scsi_system_settings_t *ZuluSCSISettings::initSystem(const char *presetName, boo
     if (displaySize[0] != '\0')
     {
         cfgSys.controlBoardDisplaySize = stringToControlBoardDisplaySize(displaySize);
+        cfgSys.controlBoardDisplaySizeSet = true;
     }
 
     long textScrollRate = log_ini_getl("SCSI", "ControlBoardTextScrollRate", cfgSys.controlBoardTextScrollRate, CONFIGFILE, log_settings);
