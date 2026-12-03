@@ -51,6 +51,7 @@ int scsiHostPhyGetPhase() { return 0; }
 bool scsiHostRequestWaiting() { return false; }
 uint32_t scsiHostWrite(const uint8_t *data, uint32_t count) { return 0; }
 uint32_t scsiHostRead(uint8_t *data, uint32_t count) { return 0; }
+uint32_t scsiHostReadMessageByteWithATN(uint8_t *data) { return 0; }
 void scsiHostPhyRelease();
 int scsiHostPhyMaxSyncOffset() { return 0; }
 void scsiHostPhySetSyncAgreement(int target_id, int syncPeriod, int syncOffset) {}
@@ -73,6 +74,9 @@ static absolute_time_t g_scsiHostLastOnlineTime;
 
 // Does the currently selected target use synchronous data phases?
 static bool g_scsiHostSyncActive;
+
+// Target that is currently selected, -1 if none
+static int g_scsiHostSelectedTarget = -1;
 
 static void scsiHostSyncStop()
 {
@@ -98,6 +102,7 @@ void scsiHostPhyReset(void)
     SCSI_ENABLE_INITIATOR();
 
     g_scsiHostSyncActive = false;
+    g_scsiHostSelectedTarget = -1;
     memset(g_scsiHostSyncAgreement, 0, sizeof(g_scsiHostSyncAgreement));
     scsi_accel_host_init();
 
@@ -170,6 +175,7 @@ bool scsiHostPhySelect(int target_id, uint8_t initiator_id)
     SCSI_OUT(BSY, 1);
     SCSI_OUT(SEL, 0);
     g_scsiHostLastOnlineTime = get_absolute_time();
+    g_scsiHostSelectedTarget = target_id;
 
     // Data phases with this target use the negotiated transfer agreement.
     // A data phase can only follow some other phase, and REQ capture is
@@ -210,6 +216,22 @@ void scsiHostPhySetSyncAgreement(int target_id, int syncPeriod, int syncOffset)
 
     g_scsiHostSyncAgreement[target_id].period = syncPeriod;
     g_scsiHostSyncAgreement[target_id].offset = syncOffset;
+
+    // An agreement made by messages while the target is selected applies to
+    // the data phases of the same connection. REQ capture is started by the
+    // asynchronous transfer of the last message byte.
+    if (target_id == g_scsiHostSelectedTarget)
+    {
+        if (syncOffset > 0)
+        {
+            scsi_accel_host_set_sync_mode(syncPeriod, syncOffset);
+            g_scsiHostSyncActive = true;
+        }
+        else
+        {
+            scsiHostSyncStop();
+        }
+    }
 }
 
 void scsiHostSetBusWidth(int busWidth)
@@ -541,6 +563,32 @@ uint32_t scsiHostRead(uint8_t *data, uint32_t count)
     }
 }
 
+uint32_t scsiHostReadMessageByteWithATN(uint8_t *data)
+{
+    uint32_t start = millis();
+    while (!SCSI_IN(REQ) && !g_scsiHostPhyReset && (millis() - start) < 10000)
+    {
+        // Wait for REQ asserted
+    }
+
+    if (g_scsiHostPhyReset || !SCSI_IN(REQ) || !SCSI_IN(IO) || !SCSI_IN(CD) || !SCSI_IN(MSG))
+    {
+        logmsg("scsiHostReadMessageByteWithATN: target left MESSAGE IN phase");
+        return 0;
+    }
+
+    uint32_t r = SCSI_IN_DATA();
+    SCSI_OUT(ACK, 1);
+    SCSI_OUT(ATN, 1);
+    SCSIHOST_WAIT_INACTIVE(REQ);
+    scsiHostSyncRearm();
+    SCSI_OUT(ACK, 0);
+
+    *data = (uint8_t)r;
+    scsiLogDataIn(data, 1);
+    return 1;
+}
+
 // Release bus signals and expect the target to do the same.
 // Cycles ACK in case target still holds BSY and REQ.
 void scsiHostWaitBusFree()
@@ -602,6 +650,7 @@ void scsiHostPhyRelease()
 {
     scsiLogInitiatorPhaseChange(BUS_FREE);
     scsiHostSyncStop();
+    g_scsiHostSelectedTarget = -1;
     SCSI_RELEASE_OUTPUTS();
 }
 
