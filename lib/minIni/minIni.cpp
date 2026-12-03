@@ -348,6 +348,23 @@ long ini_getl(const TCHAR *Section, const TCHAR *Key, long DefValue, const TCHAR
                                                                            : _tcstol(LocalBuffer, NULL, 10));
 }
 
+/** ini_getul()
+ * \param Section     the name of the section to search for
+ * \param Key         the name of the entry to find the value of
+ * \param DefValue    the default value in the event of a failed read
+ * \param Filename    the name of the .ini file to read from
+ *
+ * \return            the value located at Key
+ */
+unsigned long ini_getul(const TCHAR *Section, const TCHAR *Key, unsigned long DefValue, const TCHAR *Filename)
+{
+  TCHAR LocalBuffer[64];
+  int len = ini_gets(Section, Key, __T(""), LocalBuffer, sizearray(LocalBuffer), Filename);
+  return (len == 0) ? DefValue
+                    : ((len >= 2 && _totupper((int)LocalBuffer[1]) == 'X') ? strtoul(LocalBuffer, NULL, 16)
+                                                                           : strtoul(LocalBuffer, NULL, 10));
+}
+
 #if defined INI_REAL
 /** ini_getf()
  * \param Section     the name of the section to search for

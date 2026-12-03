@@ -86,6 +86,8 @@ static struct {
     uint8_t max_retry_count;
     bool use_read10; // Always use read10 commands
     bool use_identify; // Select with ATN and send IDENTIFY before each command
+    bool chunked_imaging; // InitiatorStart*/InitiatorMax* set: wait for the SD card instead of entering USB MSC mode
+    bool msc_skip_logged; // The message about not entering USB MSC mode has been logged since the SD card was removed
 
     // Is imaging a drive in progress, or are we scanning?
     bool imaging;
@@ -97,6 +99,7 @@ static struct {
     uint32_t sectorcount;
     uint32_t sectorcount_all;
     uint32_t sectors_done;
+    uint32_t lba_offset; // First LBA of the chunk being imaged (sectors_done is relative to this)
     uint32_t max_sector_per_transfer;
     uint32_t bad_sector_count;
     uint8_t ansi_version;
@@ -151,6 +154,7 @@ static struct {
     uint32_t ids_errored;
     bool scan_report_pending; // Log the scan message after the next full bus scan
     bool scan_key_shown; // Key to the scan status line has been shown
+    bool scan_start_pending; // Log the number of SCSI IDs to scan before the next one is scanned
 
     FsFile target_file;
     uint32_t last_flush_time; // millis() when target_file was last flushed
@@ -367,13 +371,21 @@ void scsiInitiatorInit()
     }
     else
     {
-        logmsg("InitiatorID set to ID ", g_initiator_state.initiator_id);
+        logmsg("InitiatorID set to ID ", (int) g_initiator_state.initiator_id);
     }
     g_initiator_state.max_retry_count = ini_getl("SCSI", "InitiatorMaxRetry", 5, CONFIGFILE);
     g_initiator_state.use_read10 = ini_getbool("SCSI", "InitiatorUseRead10", false, CONFIGFILE);
     g_initiator_state.use_identify = ini_getbool("SCSI", "InitiatorIdentify", true, CONFIGFILE);
     g_initiator_state.use_vhd_format = ini_getbool("SCSI", "InitiatorVHD", false, CONFIGFILE);
     g_initiator_state.max_sync_speed = ini_getl("SCSI", "InitiatorMaxSyncSpeed", 10, CONFIGFILE);
+
+    // Read while the SD card is present: the settings cannot be read once it is removed
+    g_initiator_state.chunked_imaging =
+        ini_getul("SCSI", "InitiatorStartSector", 0, CONFIGFILE) > 0 ||
+        ini_getul("SCSI", "InitiatorMaxSectors", 0, CONFIGFILE) > 0 ||
+        ini_getl("SCSI", "InitiatorStartMB", 0, CONFIGFILE) > 0 ||
+        ini_getl("SCSI", "InitiatorMaxMB", 0, CONFIGFILE) > 0;
+    g_initiator_state.msc_skip_logged = false;
 
 #if defined(PLATFORM_MAX_BUS_WIDTH) && PLATFORM_MAX_BUS_WIDTH > 0
     g_initiator_state.max_bus_width = ini_getl("SCSI", "InitiatorBusWidth", PLATFORM_MAX_BUS_WIDTH, CONFIGFILE);
@@ -403,12 +415,14 @@ void scsiInitiatorInit()
     g_initiator_state.scan_key_shown = false;
     g_initiator_state.ids_errored = 0;
     g_initiator_state.scan_report_pending = true;
+    g_initiator_state.scan_start_pending = true;
 
     g_initiator_state.imaging = false;
     g_initiator_state.target_id = -1;
     g_initiator_state.sectorsize = 0;
     g_initiator_state.sectorcount = 0;
     g_initiator_state.sectors_done = 0;
+    g_initiator_state.lba_offset = 0;
     g_initiator_state.retrycount = 0;
     g_initiator_state.failposition = 0;
     g_initiator_state.max_sector_per_transfer = 512;
@@ -538,6 +552,23 @@ static void scsiInitiatorReportFullScan()
     }
 }
 
+// Called when scanning starts, and when it starts again after a copy.
+// Logs how many SCSI IDs can still be scanned: not the host's own ID,
+// and not done or errored copying.
+static void scsiInitiatorReportScanStart()
+{
+    if (!g_initiator_state.scan_start_pending) return;
+    g_initiator_state.scan_start_pending = false;
+
+    uint32_t all_ids = (1UL << S2S_MAX_TARGETS) - 1;
+    uint32_t unavailable = (1UL << g_initiator_state.initiator_id)
+                         | g_initiator_state.ids_done
+                         | g_initiator_state.ids_errored;
+    int available = __builtin_popcount(all_ids & ~unavailable);
+    logmsg("Scanning ", available, " available SCSI IDs from the host's SCSI ID ",
+           (int)g_initiator_state.initiator_id);
+}
+
 // Called before scanning each SCSI ID. Shows the state of all SCSI IDs on one
 // line of the USB console that each call overwrites, without logging it.
 // scanning_id is the ID being scanned, -1 for none.
@@ -586,7 +617,16 @@ void scsiInitiatorMainLoop()
     }
     else
     {
-        if (!g_sdcard_present || ini_getbool("SCSI", "InitiatorMSC", false, CONFIGFILE))
+        if (!g_sdcard_present && g_initiator_state.chunked_imaging)
+        {
+            // Chunked imaging continues on the next SD card, so wait for it
+            if (!g_initiator_state.msc_skip_logged)
+            {
+                g_initiator_state.msc_skip_logged = true;
+                logmsg("Chunked imaging is set (InitiatorStart/InitiatorMax), not entering USB MSC mode. Waiting for SD card");
+            }
+        }
+        else if (!g_sdcard_present || ini_getbool("SCSI", "InitiatorMSC", false, CONFIGFILE))
         {
             // This delay allows the USB serial console to connect immediately to the host
             // It also decreases the delay in callback processing of MSC commands
@@ -609,6 +649,7 @@ void scsiInitiatorMainLoop()
         // Wait for SD card
         return;
     }
+    g_initiator_state.msc_skip_logged = false;
 
     scsiInitiatorRestoreAfterBusReset();
 
@@ -639,11 +680,14 @@ void scsiInitiatorMainLoop()
             scsiInitiatorReportFullScan();
         }
 
+        scsiInitiatorReportScanStart();
+
         // Scan for SCSI drives one at a time
         g_initiator_state.target_id = (g_initiator_state.target_id + 1) % S2S_MAX_TARGETS;
         g_initiator_state.sectorsize = 0;
         g_initiator_state.sectorcount = 0;
         g_initiator_state.sectors_done = 0;
+        g_initiator_state.lba_offset = 0;
         g_initiator_state.retrycount = 0;
         g_initiator_state.failposition = 0;
         g_initiator_state.max_sector_per_transfer = 512;
@@ -728,6 +772,59 @@ void scsiInitiatorMainLoop()
                 UIInitiatorReadCapOk(g_initiator_state.target_id, (S2S_CFG_TYPE)g_initiator_state.device_type, g_initiator_state.sectorcount, g_initiator_state.sectorsize);
                 
                 g_initiator_state.sectorcount_all = g_initiator_state.sectorcount;
+
+                // Optional chunked imaging: InitiatorStart[MB|Sector] / InitiatorMax[MB|Sectors] in [SCSI] section.
+                // Lets a drive larger than the SD card be imaged in several passes.
+                {
+                    uint32_t start_sector = ini_getul("SCSI", "InitiatorStartSector", 0, CONFIGFILE);
+                    uint32_t max_sectors = ini_getul("SCSI", "InitiatorMaxSectors", 0, CONFIGFILE);
+                    int32_t start_mb = ini_getl("SCSI", "InitiatorStartMB", 0, CONFIGFILE);
+                    int32_t max_mb = ini_getl("SCSI", "InitiatorMaxMB", 0, CONFIGFILE);
+                    if (start_mb > 0 || max_mb > 0 || start_sector > 0 || max_sectors > 0)
+                    {
+                        if (start_sector == 0 && start_mb > 0)
+                        {
+                            uint64_t start = start_mb * 1048576ULL / g_initiator_state.sectorsize;
+                            if (start > UINT32_MAX)
+                            {
+                                logmsg("InitiatorStartMB is beyond end of drive, nothing to image");
+                                g_initiator_state.drives_imaged |= 1 << g_initiator_state.target_id;
+                                scsiInitiatorMarkScanResult(g_initiator_state.target_id, true);
+                                return;
+                            }
+                            else
+                            {
+                                start_sector = (uint32_t)start;
+                            }
+                        }
+                        if (start_sector >= g_initiator_state.sectorcount_all)
+                        {
+                            logmsg("InitiatorStart[MB|Sector] is beyond end of drive, nothing to image");
+                            g_initiator_state.drives_imaged |= 1 << g_initiator_state.target_id;
+                            scsiInitiatorMarkScanResult(g_initiator_state.target_id, true);
+                            return;
+                        }
+                        uint32_t count = g_initiator_state.sectorcount_all - start_sector;
+                        if (max_sectors == 0 && max_mb > 0)
+                        {
+                            uint64_t max = max_mb * 1048576ULL / g_initiator_state.sectorsize;
+                            if (max > UINT32_MAX)
+                            {
+                                max_sectors = UINT32_MAX;
+                            }
+                            else
+                            {
+                                max_sectors = (uint32_t)max;
+                            }
+                        }
+                        if (max_sectors < count) count = max_sectors;
+
+                        g_initiator_state.lba_offset = start_sector;
+                        g_initiator_state.sectorcount = count;
+                        logmsg("Chunked imaging: LBA ", (int)g_initiator_state.lba_offset,
+                               " + ", (int)g_initiator_state.sectorcount, " sectors");
+                    }
+                }
 
                 total_bytes = (uint64_t)g_initiator_state.sectorcount * g_initiator_state.sectorsize;
                 logmsg("Drive total size is ", (int)(total_bytes / (1024 * 1024)), " MiB");
@@ -1003,10 +1100,14 @@ void scsiInitiatorMainLoop()
             
             if (g_initiator_state.sectorcount != g_initiator_state.sectorcount_all)
             {
-
-                // GT TODO
-                logmsg("NOTE: Image size was limited to first 4 GiB due to SD card filesystem limit");
-                logmsg("Please reformat the SD card with exFAT format to image this drive fully");
+                // Only chunked imaging (InitiatorStart*/InitiatorMax*) makes these differ
+                uint32_t next_lba = g_initiator_state.lba_offset + g_initiator_state.sectorcount;
+                logmsg("NOTE: Imaged chunk LBA ", (int)g_initiator_state.lba_offset,
+                       " to ", (int)(next_lba - 1), " of ", (int)g_initiator_state.sectorcount_all, " sectors");
+                if (next_lba < g_initiator_state.sectorcount_all)
+                {
+                    logmsg("To image the next chunk, set InitiatorStartSector=", (int)next_lba);
+                }
             }
 
             if(g_initiator_state.bad_sector_count != 0)
@@ -1045,6 +1146,7 @@ void scsiInitiatorMainLoop()
             g_initiator_state.imaging = false;
             g_initiator_state.target_file.close();
             scsiInitiatorMarkScanResult(g_initiator_state.target_id, g_initiator_state.bad_sector_count != 0);
+            g_initiator_state.scan_start_pending = true;
             return;
         }
 
@@ -1061,7 +1163,8 @@ void scsiInitiatorMainLoop()
 
         uint32_t time_start = millis();
         bool status = scsiInitiatorReadDataToFile(g_initiator_state.target_id,
-            g_initiator_state.sectors_done, numtoread, g_initiator_state.sectorsize,
+            g_initiator_state.lba_offset + g_initiator_state.sectors_done,
+            numtoread, g_initiator_state.sectorsize,
             g_initiator_state.target_file);
 
         if (!status)
