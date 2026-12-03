@@ -254,6 +254,8 @@ If image file is found but configuration is missing, a default configuration is 
 
 An annotated example config file is available here: [zuluscsi.ini](zuluscsi.ini).
 
+See [Manual media loading](docs/ManualMediaLoad.md) for the options to stop automatic reinsertion and image switching, and to leave a removable drive empty after eject.
+
 Performance
 -----------
 Performance information for the various ZuluSCSI hardware models is [documented separately, here](https://github.com/ZuluSCSI/ZuluSCSI-firmware/wiki/Performance)

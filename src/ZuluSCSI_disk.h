@@ -189,6 +189,7 @@ void    setEjectButton(uint8_t idx, int8_t eject_button);
 
 // Perform eject for devices
 void doPerformEject(image_config_t &img);
+void scsiDiskManualMediaLoadRemoveMedium(image_config_t &img);
 
 void scsiDiskCloseTray(image_config_t &img);
 
