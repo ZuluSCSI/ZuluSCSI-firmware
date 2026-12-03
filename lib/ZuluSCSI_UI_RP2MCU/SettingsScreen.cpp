@@ -64,7 +64,11 @@ enum
 #define SETTINGS_TEXT_X 12
 
 static const char *const s_onOffItems[] = {"On", "Off"};
-static const char *const s_textScrollItems[MAX_TEXT_SCROLL_RATE_CHOICE] = {"1", "2", "3", "4", "5"};
+// Off, loop 1 to MAX_TEXT_SCROLL_RATE_CHOICE, then bounce 1 to MAX_TEXT_SCROLL_RATE_CHOICE
+#define TEXT_SCROLL_CHOICES (1 + 2 * MAX_TEXT_SCROLL_RATE_CHOICE)
+static const char *const s_textScrollItems[TEXT_SCROLL_CHOICES] =
+    {"Off", "1", "2", "3", "4", "5", "Bounce 1", "Bounce 2", "Bounce 3", "Bounce 4", "Bounce 5"};
+static const int s_textScrollValues[TEXT_SCROLL_CHOICES] = {0, 1, 2, 3, 4, 5, -1, -2, -3, -4, -5};
 static const char *const s_rebootItems[] = {"Reboot", "Cancel"};
 
 void SettingsScreen::init(int index)
@@ -158,9 +162,19 @@ void SettingsScreen::draw()
         break;
 
       case ROW_TEXT_SCROLL:
-        _display->print(F("Text scroll: "));
-        _display->print(getTextScrollRate());
+      {
+        int rate = getTextScrollRate();
+        if (rate == 0)
+        {
+          _display->print(F("Text scroll: Off"));
+        }
+        else
+        {
+          _display->print(rate > 0 ? F("Text scroll: ") : F("Text bounce: "));
+          _display->print(rate > 0 ? rate : -rate);
+        }
         break;
+      }
 
       case ROW_SAVER:
         _display->print(F("Saver: "));
@@ -242,10 +256,10 @@ void SettingsScreen::shortRotaryPress()
       break;
 
     case ROW_TEXT_SCROLL:
-      for (int i = 0; i < MAX_TEXT_SCROLL_RATE_CHOICE; i++)
+      for (int i = 0; i < TEXT_SCROLL_CHOICES; i++)
       {
         _menuItems[_menuCount] = s_textScrollItems[i];
-        _menuValues[_menuCount] = i + 1;
+        _menuValues[_menuCount] = s_textScrollValues[i];
         if (_menuValues[_menuCount] == getTextScrollRate())
         {
           current = _menuCount;

@@ -41,6 +41,8 @@
 #include "InitiatorMainScreen.h"
 #include "ScreenSaver.h"
 #include "UISDNavigator.h"
+#include "SimpleScreen.h"
+#include "UISettings.h"
 #include "ControlBoardEEPROM.h"
 
 #define TOTAL_CONTROL_BOARD_BUTTONS 3
@@ -155,6 +157,9 @@ static uint8_t g_disabledInputPins = 0; // expander inputs the EEPROM says aren'
 
 bool g_controlBoardEnabled = false;
 bool g_displayEnabled = false;
+// The I/O expander with the rotary and buttons answered. Only the simple display goes without it,
+// otherwise g_controlBoardEnabled is false when it doesn't.
+static bool g_controlsPresent = false;
 
 bool hasScreenBeenInitialized = false;
 bool hasControlBeenInitialized = false;
@@ -982,6 +987,15 @@ bool initControlBoardHardware()
             logmsg("I2C successfully fell back to normal bus speed (100kHz)");
         g_i2c_bus_speed = test_i2c_bus_speed;
     }
+    g_controlsPresent = g_controlBoardEnabled;
+
+    // The simple display can show the loaded image without the rotary and buttons
+    if (!g_controlBoardEnabled && isSimpleDisplay())
+    {
+        g_wire.setClock(g_i2c_bus_speed);
+        g_controlBoardEnabled = true;
+        logmsg("Control board I/O expander not found, the simple display is shown without the rotary and buttons");
+    }
     return true;
 }
 
@@ -1726,11 +1740,24 @@ extern "C" void scsiReinitComplete()
 }
 
 
+extern "C" void controlBoardEjectButtonPressed()
+{
+    if (g_displayEnabled && !g_screenSaverActive && g_activeScreen != NULL
+        && g_activeScreen->screenType() == SCREEN_SIMPLE)
+    {
+        _simpleScreen->ejectPressed();
+    }
+}
+
 bool mscModeMessageDisplayed =false;
 extern "C" bool mscMode() 
 {
     if (mscModeMessageDisplayed)
     {
+        if (!g_controlsPresent)
+        {
+            return false; // no buttons to exit with
+        }
         // Check the raw I2C input, any chance, exit
         uint8_t input_byte = getValue();
         if (input_byte != 0xFF)
@@ -1763,7 +1790,7 @@ extern "C" void controlLoop()
     }
     pollUI();
 
-    if (g_controlBoardEnabled)
+    if (g_controlBoardEnabled && g_controlsPresent)
     {
         // Get the input from the control board
         uint8_t input_byte = getValue();

@@ -27,6 +27,7 @@
 #include "control.h"
 #include "cache.h"
 #include "MessageBox.h"
+#include "UISettings.h"
 #include <ZuluSCSI_control_api.h>
 
 void showMessage(const char *title, const char *line1, const char *line2, SCREEN_TYPE screen, int deviceId, uint32_t autoClose_ms)
@@ -105,6 +106,13 @@ static int defaultScreenDevice()
 void defaultScreen(SCREEN_TYPE *screen, int *deviceId)
 {
     int id = defaultScreenDevice();
+    if (isSimpleDisplay())
+    {
+        // The only screen, it finds a device with an image folder itself
+        *screen = SCREEN_SIMPLE;
+        *deviceId = id >= 0 ? id : SCREEN_ID_OTHER;
+        return;
+    }
     *screen = id >= 0 ? SCREEN_INFO : SCREEN_MAIN;
     *deviceId = id >= 0 ? id : SCREEN_ID_NO_PREVIOUS;
 }

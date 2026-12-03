@@ -21,10 +21,11 @@
 
 // An image name in double size text, two rows high, with the same part of it again on the next
 // row in normal size text, which has room for more of it. Both rows start at the same character.
-// When the name is too long for the double size row both rows move along together a character
-// at a time, and the name comes round in a loop with its start following its end. Between them
-// the double size row can have the SCSI ID, in decimal, and the device icon, the normal size row
-// is blank.
+// When the name is too long for the double size row both rows move along together, as
+// ControlBoardTextScrollRate says, and the name comes round in a loop with its start following
+// its end. Between them the double size row can have the SCSI ID, in decimal, and the device
+// icon, the normal size row is blank. A negative rate bounces the name back and forth instead,
+// without the loop and so without the ID and icon, and 0 leaves it still.
 // Used by the Info screen, with the SCSI ID and icon, and the flat browser, without.
 
 #if defined(CONTROL_BOARD)
@@ -38,7 +39,7 @@
 class ImageNameRows
 {
 public:
-    ImageNameRows(Adafruit_SSD1306 *display) : _display(display), _offset(0), _scsiId(-1) {}
+    ImageNameRows(Adafruit_SSD1306 *display) : _display(display), _offset(0), _backwards(false), _scsiId(-1) {}
 
     // The SCSI ID shown where the name loops round, 0 to 15, or -1 for none
     void setId(int scsiId) { _scsiId = scsiId; }
@@ -62,11 +63,14 @@ public:
 private:
     Adafruit_SSD1306 *_display;
     int _offset;
+    bool _backwards; // bouncing back to the start of the name
     absolute_time_t _nextStep;
     int _scsiId;
 
     int charsInRow(int textSize, int x = 0);
     bool scrolls(const char *name);
+    bool loops(const char *name);
+    int maxOffset(const char *name);
     bool showsId();
     int idLength();
     int loopGap();

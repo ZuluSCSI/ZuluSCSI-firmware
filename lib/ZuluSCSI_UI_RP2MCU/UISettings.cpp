@@ -56,13 +56,25 @@ int scrollStepByIndex(int index)
 
 int getTextScrollRate()
 {
-    int rate = g_scsi_settings.getSystem()->controlBoardTextScrollRate;
-    return rate < 1 ? 1 : rate;
+    return g_scsi_settings.getSystem()->controlBoardTextScrollRate;
 }
 
 void setTextScrollRate(int rate)
 {
-    g_scsi_settings.getSystem()->controlBoardTextScrollRate = rate < 1 ? 1 : rate;
+    if (rate < -MAX_TEXT_SCROLL_RATE)
+    {
+        rate = -MAX_TEXT_SCROLL_RATE;
+    }
+    else if (rate > MAX_TEXT_SCROLL_RATE)
+    {
+        rate = MAX_TEXT_SCROLL_RATE;
+    }
+    g_scsi_settings.getSystem()->controlBoardTextScrollRate = rate;
+}
+
+bool isSimpleDisplay()
+{
+    return g_scsi_settings.getSystem()->controlBoardInterface == CONTROL_BOARD_INTERFACE_SIMPLE_DISPLAY;
 }
 
 static const int s_screenSaverOrder[SCREENSAVER_STYLE_COUNT] =

@@ -1998,6 +1998,7 @@ bool scsiDiskExposesCardFileSystem()
 
 static void diskEjectAction(uint8_t buttonId)
 {
+    controlBoardEjectButtonPressed();
     bool found = false;
     for (uint8_t i = 0; i < S2S_MAX_TARGETS; i++)
     {
@@ -2044,7 +2045,9 @@ static void diskEjectAction(uint8_t buttonId)
         }
     }
 
-    if (!found)
+    // The simple control board display uses an eject button to step through the SCSI IDs, so one
+    // without drives is expected there
+    if (!found && g_scsi_settings.getSystem()->controlBoardInterface != CONTROL_BOARD_INTERFACE_SIMPLE_DISPLAY)
     {
         uint8_t button_num = 0;
         for (uint8_t i = 0; i < 8; i++)

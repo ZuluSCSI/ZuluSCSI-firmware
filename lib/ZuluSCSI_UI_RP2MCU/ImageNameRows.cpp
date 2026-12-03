@@ -33,6 +33,20 @@
 #define NAME_PAUSE_MS 1000   // held at the start of the name each time round
 #define NAME_ROTARY_HOLD_MS 1000  // the rotary moves it too, then it stays put this long
 
+// A negative getTextScrollRate() bounces the name back and forth instead, and 0 leaves it
+// where it is, but the rotary still moves it
+bool ImageNameRows::loops(const char *name)
+{
+  return scrolls(name) && getTextScrollRate() > 0;
+}
+
+// How far along the name can go without looping, its end on the double size row
+int ImageNameRows::maxOffset(const char *name)
+{
+  int max = (int)strlen(name) - charsInRow(NAME_SIZE);
+  return max > 0 ? max : 0;
+}
+
 bool ImageNameRows::showsId()
 {
   return _scsiId >= 0 && _scsiId <= NAME_MAX_ID;
@@ -53,6 +67,7 @@ int ImageNameRows::loopGap()
 void ImageNameRows::reset()
 {
   _offset = 0;
+  _backwards = false;
   _nextStep = make_timeout_time_ms(NAME_PAUSE_MS);
 }
 
@@ -69,20 +84,53 @@ bool ImageNameRows::scrolls(const char *name)
 
 bool ImageNameRows::tick(const char *name)
 {
-  if (!scrolls(name) || absolute_time_diff_us(get_absolute_time(), _nextStep) > 0)
+  int rate = getTextScrollRate();
+  if (rate == 0 || !scrolls(name) || absolute_time_diff_us(get_absolute_time(), _nextStep) > 0)
   {
     return false;
   }
 
-  // Moves getTextScrollRate() characters at a time, and always stops at the start of the name
-  // as it comes round, where it waits a while
-  int period = (int)strlen(name) + loopGap();
-  _offset += getTextScrollRate();
-  if (_offset >= period)
+  if (rate > 0)
   {
-    _offset = 0;
+    // Moves rate characters at a time, and always stops at the start of the name as it comes
+    // round, where it waits a while
+    int period = (int)strlen(name) + loopGap();
+    _offset += rate;
+    if (_offset >= period)
+    {
+      _offset = 0;
+    }
+    _nextStep = make_timeout_time_ms(_offset == 0 ? NAME_PAUSE_MS : NAME_STEP_MS);
+    return true;
   }
-  _nextStep = make_timeout_time_ms(_offset == 0 ? NAME_PAUSE_MS : NAME_STEP_MS);
+
+  // Bounces: moves -rate characters at a time until its end is on the double size row, waits
+  // a while, and goes back to its start, where it waits again
+  int max = maxOffset(name);
+  bool turned = false;
+  if (_backwards)
+  {
+    _offset += rate;
+    if (_offset <= 0)
+    {
+      _offset = 0;
+      turned = true;
+    }
+  }
+  else
+  {
+    _offset -= rate;
+    if (_offset >= max)
+    {
+      _offset = max;
+      turned = true;
+    }
+  }
+  if (turned)
+  {
+    _backwards = !_backwards;
+  }
+  _nextStep = make_timeout_time_ms(turned ? NAME_PAUSE_MS : NAME_STEP_MS);
   return true;
 }
 
@@ -92,8 +140,18 @@ void ImageNameRows::step(const char *name, int direction)
   {
     return;
   }
-  int period = (int)strlen(name) + loopGap();
-  _offset = (_offset + (direction > 0 ? 1 : period - 1)) % period;
+  if (loops(name))
+  {
+    int period = (int)strlen(name) + loopGap();
+    _offset = (_offset + (direction > 0 ? 1 : period - 1)) % period;
+  }
+  else
+  {
+    // Between the start of the name and its end on the double size row
+    int max = maxOffset(name);
+    _offset += direction > 0 ? 1 : -1;
+    _offset = _offset < 0 ? 0 : (_offset > max ? max : _offset);
+  }
   _nextStep = make_timeout_time_ms(NAME_ROTARY_HOLD_MS);
 }
 
@@ -103,7 +161,7 @@ void ImageNameRows::step(const char *name, int direction)
 void ImageNameRows::drawRow(const char *name, const uint8_t *icon, int x, int y, int textSize)
 {
   int len = strlen(name);
-  bool loop = scrolls(name);
+  bool loop = loops(name);
   bool marked = textSize == NAME_SIZE;
   int period = len + loopGap();
   int idPos = len + 1;

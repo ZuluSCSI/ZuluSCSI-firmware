@@ -31,6 +31,7 @@ extern "C" void initUIDisplay() {}
 extern "C" void initUIPostSDInit(bool cardPresent) {}
 extern "C" bool controlBoardEEPROMInit() { return false; }
 extern "C" void controlBoardEEPROMPoll() {}
+extern "C" void controlBoardEjectButtonPressed() {}
 
 bool g_controlBoardEnabled = false;
 bool g_displayEnabled = false;

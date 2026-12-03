@@ -41,6 +41,7 @@
 #include "NoControlsErrorScreen.h"
 #include "MenuScreen.h"
 #include "AboutScreen.h"
+#include "SimpleScreen.h"
 #include "control.h"
 #include <ZuluSCSI_buffer_control.h>
 
@@ -64,6 +65,7 @@ InitiatorMainScreen *_initiatorMainScreen;
 NoControlsErrorScreen *_noControlsErrorScreen;
 MenuScreen *_menuScreen;
 AboutScreen *_aboutScreen;
+SimpleScreen *_simpleScreen;
 
 SCREEN_TYPE g_previousScreenType = SCREEN_NONE;
 
@@ -86,6 +88,7 @@ static InitiatorMainScreen static_initiatorMainScreen(&allocated_g_display);
 static NoControlsErrorScreen static_noControlsErrorScreen(&allocated_g_display);
 static MenuScreen static_menuScreen(&allocated_g_display);
 static AboutScreen static_aboutScreen(&allocated_g_display);
+static SimpleScreen static_simpleScreen(&allocated_g_display);
 
 void initScreens()
 {
@@ -105,6 +108,7 @@ void initScreens()
     _noControlsErrorScreen = &static_noControlsErrorScreen;
     _menuScreen = &static_menuScreen;
     _aboutScreen = &static_aboutScreen;
+    _simpleScreen = &static_simpleScreen;
 }
 
 #else
@@ -128,6 +132,7 @@ void initScreens()
     _noControlsErrorScreen = new (reserve_buffer_align(sizeof(NoControlsErrorScreen), 4)) NoControlsErrorScreen(g_display);
     _menuScreen = new (reserve_buffer_align(sizeof(MenuScreen), 4)) MenuScreen(g_display);
     _aboutScreen = new (reserve_buffer_align(sizeof(AboutScreen), 4)) AboutScreen(g_display);
+    _simpleScreen = new (reserve_buffer_align(sizeof(SimpleScreen), 4)) SimpleScreen(g_display);
 }
 #endif
 // Call new card method on all screens
@@ -149,6 +154,7 @@ void sendSDCardStateChangedToScreens(bool cardIsPresent)
     _noControlsErrorScreen->sdCardStateChange(cardIsPresent);
     _menuScreen->sdCardStateChange(cardIsPresent);
     _aboutScreen->sdCardStateChange(cardIsPresent);
+    _simpleScreen->sdCardStateChange(cardIsPresent);
 }
 
 // Return a pointer to a screen
@@ -206,6 +212,9 @@ Screen *GetScreen(SCREEN_TYPE type)
 
         case SCREEN_ABOUT:
             return _aboutScreen;
+
+        case SCREEN_SIMPLE:
+            return _simpleScreen;
 
         default:
             break;
@@ -267,6 +276,9 @@ const char *GetScreenName(SCREEN_TYPE type)
 
         case SCREEN_ABOUT:
             return "About";
+
+        case SCREEN_SIMPLE:
+            return "Simple";
 
         default:
             break;

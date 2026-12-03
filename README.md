@@ -619,12 +619,31 @@ A long click on `user` on the SCSI Map, or `Settings` in the Device screen's men
 ![Settings on 128x64](screenshots/control_board/settings-128x64.png) ![Settings on 128x32](screenshots/control_board/settings-128x32.png)
 
 - `Scroll` - how far each turn of the dial moves in the browsers: 1, 10 or 50
-- `Text scroll` - how many characters at a time a long image name moves on the Device screen and in the flat browser: 1 to 5, until the next reboot (`ControlBoardTextScrollRate` sets the default)
+- `Text scroll` - how many characters at a time a long image name moves on the Device screen and in the flat browser: `Off`, 1 to 5 to loop it round, or `Bounce 1` to `Bounce 5` to move it back and forth, until the next reboot (`ControlBoardTextScrollRate` sets the default). The row says `Text bounce` for the bounce choices
 - `Saver` - the screen saver style, until the next reboot (`ControlBoardScreenSaverStyle` sets the default)
 - `Debug log` and `SD log` - turn debug logging and logging to the SD card on or off
 - `Reboot`, `Mass SD Mode` and `Mass Image Mode` - reboot normally, or into USB mass storage of the SD card or of the images, after confirming
 - `About` - the firmware version
 - `Close` - goes back, the same as `user` or `eject`
+
+Simple display
+--------------
+With `ControlBoardInterface = SimpleDisplay` the control board shows an image name and nothing else, as large as it fits, in place of all the other screens. The name is shown without its extension, and without what is there to sort the images at its start. For a removable device, such as a CD, that is the digits at its start and then anything that isn't a letter or digit, so `002  1992-hits.iso` shows as `1992-hits`. For a hard drive it is anything that isn't a letter or digit, so `- 2fast.img` shows as `2fast`.
+
+When a removable device has an image folder, such as `CD3` or one set with `ImgDir`, the display shows the image picked in that folder:
+- Turning the `rotary dial` steps through the images in the folder and its sub folders.
+- Clicking the `rotary button` loads the image shown. The display is inverted until it has loaded. An image that isn't loaded within 15 seconds is replaced by the loaded image again.
+- `user` goes to the next device with an image folder, when there is more than one.
+
+Pressing an eject button on the ZuluSCSI itself (see `EjectButton`) always flashes the display, inverting it for a moment, whichever image is shown.
+
+The simple display doesn't need the control board's I/O expander. Without one, only the display is used: it shows the loaded image, and the rotary and buttons do nothing.
+
+Otherwise the display shows the image of a SCSI ID, without the device type, SCSI ID, LUN and block size at the start of its name. A device that isn't removable, such as a hard drive, has the SCSI ID and a colon in front, so `HD4_512 my_image.bin` on SCSI ID 4 shows as `4:my_image`. A removable device doesn't, so a CD image `CD30_2048_004_1992_hits.iso` shows as `1992_hits`. Turning the `rotary dial` steps through the SCSI IDs, and pressing an eject button on the ZuluSCSI shows the next SCSI ID that is used, going round from the last to the first.
+
+The text size changes with the name. A name that fits in size 4 text, the height of a 128x32 display, is shown that size: one row of 5 characters on a 128x32 display, two rows on a 128x64. A longer name is shown in size 2 text, in the middle of the display, wrapped onto as many rows as fit: 2 on a 128x32 display, 4 on a 128x64. Size 2 is the smallest, a name too long for its rows scrolls. `ControlBoardDisplaySize` sets the display height.
+
+A name too long for a row wraps onto the next at a space, or mid word when that doesn't fit. A name too long for all the rows runs on from row to row instead, and moves along as `ControlBoardTextScrollRate` says: looping round, bouncing back and forth, or with 0 staying still with its end cut off.
 
 Categories
 ----------
@@ -755,9 +774,11 @@ Control Board Config
 
 - `ControlBoardEEPROMProgramming` - Set to 1 to program control board EEPROMs instead of being a SCSI device, see [Control board EEPROM](#control-board-eeprom)
 
-- `ControlBoardTextScrollRate` - How many characters at a time a long image name moves on the control board's Device screen and flat browser, from 1 to 10, default 3. It can also be changed from the settings screen until the next reboot
+- `ControlBoardTextScrollRate` - How many characters at a time a long image name moves on the control board's Device screen, flat browser and simple display, from 1 to 10, default 3. The name comes round in a loop with its start following its end. 0 doesn't move it, and -1 to -10 bounce it back and forth instead, from its start to its end and back, with no loop. It can also be changed from the settings screen until the next reboot
 
-- `ControlBoardScreenSaverTimeSec` - Sets the seconds before the screen savers starts. 0 means screen saver is disabled
+- `ControlBoardInterface` - `Default` for all the control board screens, or `SimpleDisplay` for only an image name, as large as it fits, see [Simple display](#simple-display)
+
+- `ControlBoardScreenSaverTimeSec` - Sets the seconds before the screen savers starts. 0 means screen saver is disabled. Default 300, or 0 with `ControlBoardInterface = SimpleDisplay`
 
 - `ControlBoardScreenSaverStyle` - There are several screen savers, each ones uses more resources, so if you see a performance drop try a lower numbered one:
 

@@ -156,7 +156,8 @@ extern void browseDevice(int deviceId, SCREEN_TYPE returnScreen);
 extern bool isDeviceBrowsable(int deviceId);
 
 // The screen the UI starts on and returns to after the SD card changes: Info for the
-// first removable device, otherwise the SCSI map
+// first removable device, otherwise the SCSI map. With ControlBoardInterface = SimpleDisplay
+// it is always the simple screen.
 extern void defaultScreen(SCREEN_TYPE *screen, int *deviceId);
 extern void showDefaultScreen();
 

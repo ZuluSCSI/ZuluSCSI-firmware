@@ -37,10 +37,15 @@ void setScrollStep(int step);
 int scrollStepByIndex(int index);
 
 // How many characters at a time the scrolling image names move, ControlBoardTextScrollRate
-// in the ini sets it at boot
-#define MAX_TEXT_SCROLL_RATE_CHOICE 5   // the Settings screen offers 1 to this
+// in the ini sets it at boot. 0 doesn't scroll them, a positive rate loops a name round with
+// its start following its end, a negative rate bounces it back and forth.
+#define MAX_TEXT_SCROLL_RATE 10
+#define MAX_TEXT_SCROLL_RATE_CHOICE 5   // the Settings screen offers off, 1 to this and bounce 1 to this
 int getTextScrollRate();
 void setTextScrollRate(int rate);
+
+// ControlBoardInterface = SimpleDisplay: SimpleScreen replaces the other screens
+bool isSimpleDisplay();
 
 // Short screen saver style names, indexed by SCREEN_SAVER_TYPE
 const char *screenSaverName(int style);

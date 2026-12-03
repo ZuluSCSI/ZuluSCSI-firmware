@@ -91,6 +91,13 @@ const char * const control_board_display_size_strings[] =
     "128x32on64"
 };
 
+// must be in the same order as zuluscsi_control_board_interface_t in ZuluSCSI_settings.h
+const char * const control_board_interface_strings[] =
+{
+    "Default",
+    "SimpleDisplay"
+};
+
 #ifdef PLATFORM_AS400
 // must be in the same order as zuluscsi_align_unaligned_t in ZuluSCSI_gap_layout.h
 const char * const align_unaligned_strings[] =
@@ -705,6 +712,7 @@ scsi_system_settings_t *ZuluSCSISettings::initSystem(const char *presetName, boo
     cfgSys.controlBoardScreenSaverStyle = 1; // Blank screen. No load.
     cfgSys.controlBoardDisplaySize = CONTROL_BOARD_DISPLAY_128X64;
     cfgSys.controlBoardTextScrollRate = 3;
+    cfgSys.controlBoardInterface = CONTROL_BOARD_INTERFACE_DEFAULT;
     cfgSys.controlBoardCacheAlphabetical = true;
     cfgSys.controlBoardEEPROMProgramming = false;
     cfgSys.controlBoardDisplaySizeSet = false;
@@ -940,16 +948,31 @@ scsi_system_settings_t *ZuluSCSISettings::initSystem(const char *presetName, boo
         cfgSys.controlBoardDisplaySizeSet = true;
     }
 
+    // 0 doesn't scroll, a negative rate bounces back and forth instead of looping round
     long textScrollRate = log_ini_getl("SCSI", "ControlBoardTextScrollRate", cfgSys.controlBoardTextScrollRate, CONFIGFILE, log_settings);
-    if (textScrollRate < 1)
+    if (textScrollRate < -10)
     {
-        textScrollRate = 1;
+        textScrollRate = -10;
     }
     else if (textScrollRate > 10)
     {
         textScrollRate = 10;
     }
     cfgSys.controlBoardTextScrollRate = textScrollRate;
+
+    char controlBoardInterface[16];
+    log_ini_gets("SCSI", "ControlBoardInterface", "", controlBoardInterface, sizeof(controlBoardInterface), CONFIGFILE, log_settings);
+    if (controlBoardInterface[0] != '\0')
+    {
+        cfgSys.controlBoardInterface = stringToControlBoardInterface(controlBoardInterface);
+    }
+
+    // The simple display has no screen saver unless ControlBoardScreenSaverTimeSec asks for one
+    if (cfgSys.controlBoardInterface == CONTROL_BOARD_INTERFACE_SIMPLE_DISPLAY
+        && !ini_haskey("SCSI", "ControlBoardScreenSaverTimeSec", CONFIGFILE))
+    {
+        cfgSys.controlBoardScreenSaverTimeSec = 0;
+    }
 
     cfgSys.useFATAllocSize = log_ini_getbool("SCSI", "UseFATAllocSize", cfgSys.useFATAllocSize, CONFIGFILE, log_settings);
     cfgSys.enableCDAudio = log_ini_getbool("SCSI", "EnableCDAudio", cfgSys.enableCDAudio, CONFIGFILE, log_settings);
@@ -1274,6 +1297,20 @@ zuluscsi_control_board_display_size_t ZuluSCSISettings::stringToControlBoardDisp
 
     logmsg("Setting \"", display_size_target, "\" does not match any known control board display size, using 128x64");
     return CONTROL_BOARD_DISPLAY_128X64;
+}
+
+zuluscsi_control_board_interface_t ZuluSCSISettings::stringToControlBoardInterface(const char *interface_target)
+{
+    for (uint8_t i = 0; i < sizeof(control_board_interface_strings)/sizeof(control_board_interface_strings[0]); i++)
+    {
+        if (strequals(interface_target, control_board_interface_strings[i]))
+        {
+            return (zuluscsi_control_board_interface_t)i;
+        }
+    }
+
+    logmsg("Setting \"", interface_target, "\" does not match any known control board interface, using Default");
+    return CONTROL_BOARD_INTERFACE_DEFAULT;
 }
 
 #ifdef PLATFORM_AS400

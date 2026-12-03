@@ -67,6 +67,10 @@ extern "C" bool controlBoardEEPROMInit();
 // on the board's display and log the changes on its inputs. Called from the programming loop.
 extern "C" void controlBoardEEPROMPoll();
 
+// An eject button on the ZuluSCSI itself was pressed. With ControlBoardInterface = SimpleDisplay
+// the display flashes.
+extern "C" void controlBoardEjectButtonPressed();
+
 extern "C" void initScreens();
 
 extern bool g_controlBoardEnabled;
