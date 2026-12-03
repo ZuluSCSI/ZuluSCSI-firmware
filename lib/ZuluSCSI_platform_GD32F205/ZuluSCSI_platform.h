@@ -61,6 +61,12 @@ inline void log_lock() {g_log_lock = true;}
 inline void log_unlock() {g_log_lock = false;} 
 void platform_flush_usb_log();
 
+// Write text directly to the USB serial console, bypassing the log, after
+// sending the log output that is waiting. Text that does not end the line can
+// be overwritten in place by starting the next text with a carriage return.
+// Before more log output, the platform ends such a line.
+void platform_write_console(const char *text);
+
 // Minimal millis() implementation as GD32F205 does not
 // have an Arduino core yet.
 unsigned long millis(void);

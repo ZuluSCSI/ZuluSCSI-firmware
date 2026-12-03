@@ -427,6 +427,22 @@ bool scsi_accel_host_sync_req_pending()
     return g_scsi_host.sync_armed && !pio_sm_is_rx_fifo_empty(SCSI_PIO, SCSI_SYNC_REQ_SM);
 }
 
+// Stop REQ capture without discarding captured pulses.
+// Returns false if capture was not running.
+bool scsi_accel_host_sync_pause()
+{
+    if (!g_scsi_host.sync_armed) return false;
+    pio_set_sm_mask_enabled(SCSI_PIO, SCSI_SYNC_CAPTURE_SM_MASK, false);
+    return true;
+}
+
+// Continue REQ capture stopped by scsi_accel_host_sync_pause()
+void scsi_accel_host_sync_resume()
+{
+    pio_set_sm_mask_enabled(SCSI_PIO, SCSI_SYNC_CAPTURE_SM_MASK, true);
+}
+
+
 // Hand the ACK pin over to the ACK pulse generator
 static void scsi_accel_host_sync_ack_start()
 {
