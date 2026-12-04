@@ -79,7 +79,8 @@ static struct {
 
     // Variables for block writes
     uint64_t next_wr_block_checksum;
-    uint32_t end_token_buf[3]; // CRC and end token for write block
+    // Block being written, followed by its CRC and the end token, sent by one DMA channel
+    uint32_t tx_block_buf[SDIO_WORDS_PER_BLOCK + 3];
     sdio_status_t wr_status;
     uint32_t card_response;
     
@@ -568,30 +569,35 @@ static void sdio_start_next_block_tx()
     // Initialize PIO
     pio_sm_init(SDIO_PIO, SDIO_DATA_SM, g_sdio.pio_data_tx_offset, &g_sdio.pio_cfg_data_tx);
     
-    // Configure DMA to send the data block payload (512 bytes)
+    // Copy the data block payload (512 bytes), its CRC and the block end marker
+    // into one buffer, so that a single DMA channel sends all of it.
+    // A second channel chained to send the CRC and end marker would share the
+    // TX FIFO DREQ with the first one. When other DMA channels load the bus, such
+    // as synchronous SCSI transfers in initiator mode, the first channel's last
+    // writes can still be in flight when the second one starts. The second
+    // channel doesn't count them, overflows the FIFO and the state machine then
+    // waits forever for the lost words.
+    memcpy(g_sdio.tx_block_buf, g_sdio.data_buf + g_sdio.blocks_done * SDIO_WORDS_PER_BLOCK, SDIO_BLOCK_SIZE);
+    uint64_t crc = g_sdio.next_wr_block_checksum;
+    // The DMA byte swaps every word, so swap the CRC words in advance
+    g_sdio.tx_block_buf[SDIO_WORDS_PER_BLOCK + 0] = __builtin_bswap32((uint32_t)(crc >> 32));
+    g_sdio.tx_block_buf[SDIO_WORDS_PER_BLOCK + 1] = __builtin_bswap32((uint32_t)(crc >>  0));
+    g_sdio.tx_block_buf[SDIO_WORDS_PER_BLOCK + 2] = 0xFFFFFFFF;
+
     dma_channel_config dmacfg = dma_channel_get_default_config(SDIO_DMA_CH);
     channel_config_set_transfer_data_size(&dmacfg, DMA_SIZE_32);
     channel_config_set_read_increment(&dmacfg, true);
     channel_config_set_write_increment(&dmacfg, false);
     channel_config_set_dreq(&dmacfg, pio_get_dreq(SDIO_PIO, SDIO_DATA_SM, true));
     channel_config_set_bswap(&dmacfg, true);
-    channel_config_set_chain_to(&dmacfg, SDIO_DMA_CHB);
     dma_channel_configure(SDIO_DMA_CH, &dmacfg,
-        &SDIO_PIO->txf[SDIO_DATA_SM], g_sdio.data_buf + g_sdio.blocks_done * SDIO_WORDS_PER_BLOCK,
-        SDIO_WORDS_PER_BLOCK, false);
+        &SDIO_PIO->txf[SDIO_DATA_SM], g_sdio.tx_block_buf,
+        SDIO_WORDS_PER_BLOCK + 3, false);
 
-    // Prepare second DMA channel to send the CRC and block end marker
-    uint64_t crc = g_sdio.next_wr_block_checksum;
-    g_sdio.end_token_buf[0] = (uint32_t)(crc >> 32);
-    g_sdio.end_token_buf[1] = (uint32_t)(crc >>  0);
-    g_sdio.end_token_buf[2] = 0xFFFFFFFF;
-    channel_config_set_bswap(&dmacfg, false);
-    dma_channel_configure(SDIO_DMA_CHB, &dmacfg,
-        &SDIO_PIO->txf[SDIO_DATA_SM], g_sdio.end_token_buf, 3, false);
-    
-    // Enable IRQ to trigger when block is done
-    dma_hw->ints1 = 1 << SDIO_DMA_CHB;
-    dma_set_irq1_channel_mask_enabled(1 << SDIO_DMA_CHB, 1);
+    // Enable IRQ to trigger when block is done (SDIO_DMA_CH), and when the
+    // card response has been received (SDIO_DMA_CHB, see rp2040_sdio_tx_irq())
+    dma_hw->ints1 = (1 << SDIO_DMA_CH) | (1 << SDIO_DMA_CHB);
+    dma_set_irq1_channel_mask_enabled((1 << SDIO_DMA_CH) | (1 << SDIO_DMA_CHB), 1);
 
     // Initialize register X with nibble count and register Y with response bit count
     pio_sm_put(SDIO_PIO, SDIO_DATA_SM, 1048);
@@ -686,7 +692,7 @@ sdio_status_t check_sdio_write_response(uint32_t card_response)
 // When a block finishes, this IRQ handler starts the next one
 static void rp2040_sdio_tx_irq()
 {
-    dma_hw->ints1 = 1 << SDIO_DMA_CHB;
+    dma_hw->ints1 = (1 << SDIO_DMA_CH) | (1 << SDIO_DMA_CHB);
 
     if (g_sdio.transfer_state == SDIO_TX)
     {
@@ -786,7 +792,7 @@ sdio_status_t rp2040_sdio_stop()
 {
     dma_channel_abort(SDIO_DMA_CH);
     dma_channel_abort(SDIO_DMA_CHB);
-    dma_set_irq1_channel_mask_enabled(1 << SDIO_DMA_CHB, 0);
+    dma_set_irq1_channel_mask_enabled((1 << SDIO_DMA_CH) | (1 << SDIO_DMA_CHB), 0);
     pio_sm_set_enabled(SDIO_PIO, SDIO_DATA_SM, false);
     pio_sm_set_consecutive_pindirs(SDIO_PIO, SDIO_DATA_SM, SDIO_D0, 4, false);
     g_sdio.transfer_state = SDIO_IDLE;
