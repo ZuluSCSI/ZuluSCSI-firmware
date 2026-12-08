@@ -84,7 +84,7 @@ struct DeviceMap
     char Vendor[9];
 	char ProdId[17];
 	char Revision[5];
-	char Serial[17];
+	char Serial[21];
 
     uint16_t Quirks;
 

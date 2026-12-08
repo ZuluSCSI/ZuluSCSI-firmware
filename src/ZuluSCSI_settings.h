@@ -172,6 +172,9 @@ typedef struct __attribute__((__packed__)) scsi_system_settings_t
 #if ENABLE_COW
     uint16_t cowBufferSize;
 #endif
+
+    // Default SCSI serial number is only the SD card serial number
+    bool legacySerialNumber;
 } scsi_system_settings_t;
 
 // This struct should only have new setting added to the end
@@ -184,7 +187,7 @@ typedef struct __attribute__((__packed__)) scsi_device_settings_t
     uint16_t headsPerCylinder;
 
     char prodId[16];
-    char serial[16];
+    char serial[20];
     char vendor[8];
     char revision[4];
 

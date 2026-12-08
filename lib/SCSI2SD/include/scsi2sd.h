@@ -123,7 +123,7 @@ typedef struct __attribute__((packed))
 	char vendor[8];
 	char prodId[16];
 	char revision[4];
-	char serial[16];
+	char serial[20];
 
 	uint16_t quirks; // S2S_CFG_QUIRKS
 
@@ -134,7 +134,7 @@ typedef struct __attribute__((packed))
 	uint8_t tapeDensity;
 	uint8_t tapeBufferedMode;
 
-	uint8_t reserved[56]; // Pad out to 128 bytes for main section.
+	uint8_t reserved[52]; // Pad out to 128 bytes for main section.
 } S2S_TargetCfg;
 
 typedef struct __attribute__((packed))
