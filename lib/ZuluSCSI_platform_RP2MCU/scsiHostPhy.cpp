@@ -1,5 +1,5 @@
 /** 
- * ZuluSCSI™ - Copyright (c) 2022-2025 Rabbit Hole Computing™
+ * ZuluSCSI™ - Copyright (c) 2022-2026 Rabbit Hole Computing™
  * 
  * ZuluSCSI™ firmware is licensed under the GPL version 3 or any later version. 
  * 
@@ -25,6 +25,7 @@
 #include "ZuluSCSI_log_trace.h"
 #include "scsi_accel_host.h"
 #include <assert.h>
+#include <string.h>
 
 #include <scsi2sd.h>
 extern "C" {
@@ -33,6 +34,12 @@ extern "C" {
 
 volatile int g_scsiHostPhyReset;
 int g_scsiHostBusWidth;
+static uint32_t g_scsiHostPhyResetCount;
+
+uint32_t scsiHostPhyResetCount(void)
+{
+    return g_scsiHostPhyResetCount;
+}
 
 #ifndef PLATFORM_HAS_INITIATOR_MODE
 
@@ -44,9 +51,49 @@ int scsiHostPhyGetPhase() { return 0; }
 bool scsiHostRequestWaiting() { return false; }
 uint32_t scsiHostWrite(const uint8_t *data, uint32_t count) { return 0; }
 uint32_t scsiHostRead(uint8_t *data, uint32_t count) { return 0; }
+uint32_t scsiHostReadMessageByteWithATN(uint8_t *data) { return 0; }
 void scsiHostPhyRelease();
+int scsiHostPhyMaxSyncOffset() { return 0; }
+void scsiHostPhySetSyncAgreement(int target_id, int syncPeriod, int syncOffset) {}
 
 #else
+
+// Synchronous transfer agreements negotiated with each target.
+// Bus reset returns all targets to asynchronous mode.
+static struct {
+    uint8_t period;
+    uint8_t offset;
+} g_scsiHostSyncAgreement[S2S_MAX_TARGETS];
+
+// With synchronous transfers, the bus has to be idle this long before checking
+// for bus free, see scsiHostPhyGetPhase().
+#define SCSIHOST_SYNC_BUS_FREE_CHECK_US 500000
+
+// Last time the target was seen on line, for detecting bus free
+static absolute_time_t g_scsiHostLastOnlineTime;
+
+// Does the currently selected target use synchronous data phases?
+static bool g_scsiHostSyncActive;
+
+// Target that is currently selected, -1 if none
+static int g_scsiHostSelectedTarget = -1;
+
+static void scsiHostSyncStop()
+{
+    g_scsiHostSyncActive = false;
+    scsi_accel_host_set_sync_mode(0, 0);
+}
+
+// In synchronous mode, the target can send REQ pulses as soon as it enters a data phase.
+// Restart REQ capture before negating ACK on each asynchronous transfer, so that pulses
+// in the following phase are not missed, and those from this transfer are discarded.
+static inline void scsiHostSyncRearm()
+{
+    if (g_scsiHostSyncActive)
+    {
+        scsi_accel_host_sync_arm();
+    }
+}
 
 // Release bus and pulse RST signal, initialize PHY to host mode.
 void scsiHostPhyReset(void)
@@ -54,6 +101,9 @@ void scsiHostPhyReset(void)
     SCSI_RELEASE_OUTPUTS();
     SCSI_ENABLE_INITIATOR();
 
+    g_scsiHostSyncActive = false;
+    g_scsiHostSelectedTarget = -1;
+    memset(g_scsiHostSyncAgreement, 0, sizeof(g_scsiHostSyncAgreement));
     scsi_accel_host_init();
 
     SCSI_OUT(RST, 1);
@@ -61,6 +111,7 @@ void scsiHostPhyReset(void)
     SCSI_OUT(RST, 0);
     delay(250);
     g_scsiHostPhyReset = false;
+    g_scsiHostPhyResetCount++;
 }
 
 // Select a device and an initiator, ids 0-7.
@@ -69,6 +120,7 @@ bool scsiHostPhySelect(int target_id, uint8_t initiator_id)
 {
     // Command phase always happens in 8-bit mode
     scsiHostSetBusWidth(0);
+    scsiHostSyncStop();
 
     // We can't write individual data bus bits, so use a bit modified
     // arbitration scheme. We always yield to any other initiator on
@@ -122,12 +174,64 @@ bool scsiHostPhySelect(int target_id, uint8_t initiator_id)
     SCSI_RELEASE_DATA_REQ();
     SCSI_OUT(BSY, 1);
     SCSI_OUT(SEL, 0);
+    g_scsiHostLastOnlineTime = get_absolute_time();
+    g_scsiHostSelectedTarget = target_id;
+
+    // Data phases with this target use the negotiated transfer agreement.
+    // A data phase can only follow some other phase, and REQ capture is
+    // started at the end of each asynchronous transfer.
+    if (target_id >= 0 && target_id < S2S_MAX_TARGETS && g_scsiHostSyncAgreement[target_id].offset > 0)
+    {
+        scsi_accel_host_set_sync_mode(g_scsiHostSyncAgreement[target_id].period,
+                                      g_scsiHostSyncAgreement[target_id].offset);
+        g_scsiHostSyncActive = true;
+    }
+
     return true;
 }
 
 void scsiHostPhySetATN(bool atn)
 {
     SCSI_OUT(ATN, atn);
+}
+
+int scsiHostPhyMaxSyncOffset()
+{
+    return SCSI_HOST_MAX_SYNC_OFFSET;
+}
+
+void scsiHostPhySetSyncAgreement(int target_id, int syncPeriod, int syncOffset)
+{
+    if (target_id < 0 || target_id >= S2S_MAX_TARGETS) return;
+
+    if (syncPeriod <= 0 || syncPeriod > 255 || syncOffset <= 0)
+    {
+        syncPeriod = 0;
+        syncOffset = 0;
+    }
+    else if (syncOffset > SCSI_HOST_MAX_SYNC_OFFSET)
+    {
+        syncOffset = SCSI_HOST_MAX_SYNC_OFFSET;
+    }
+
+    g_scsiHostSyncAgreement[target_id].period = syncPeriod;
+    g_scsiHostSyncAgreement[target_id].offset = syncOffset;
+
+    // An agreement made by messages while the target is selected applies to
+    // the data phases of the same connection. REQ capture is started by the
+    // asynchronous transfer of the last message byte.
+    if (target_id == g_scsiHostSelectedTarget)
+    {
+        if (syncOffset > 0)
+        {
+            scsi_accel_host_set_sync_mode(syncPeriod, syncOffset);
+            g_scsiHostSyncActive = true;
+        }
+        else
+        {
+            scsiHostSyncStop();
+        }
+    }
 }
 
 void scsiHostSetBusWidth(int busWidth)
@@ -142,8 +246,6 @@ void scsiHostSetBusWidth(int busWidth)
 // Read the current communication phase as signaled by the target
 int scsiHostPhyGetPhase()
 {
-    static absolute_time_t last_online_time;
-
     if (g_scsiHostPhyReset)
     {
         // Reset request from watchdog timer
@@ -151,14 +253,47 @@ int scsiHostPhyGetPhase()
         return BUS_FREE;
     }
 
-    int phase = 0;
+    // In synchronous data phases REQ is a short pulse, and once the target has sent
+    // REQ/ACK offset pulses it keeps REQ negated until it gets ACKs. Pulses that have
+    // been captured but not yet processed count as REQ being asserted.
+    //
+    // REQ must be checked before the phase signals are read. The target changes
+    // them before asserting REQ and keeps them until it gets an ACK, so after REQ
+    // they are stable. Otherwise a REQ pulse that comes after reading them would
+    // confirm signals read in the middle of a phase change, such as C/D already
+    // negated and I/O not yet asserted between COMMAND and DATA IN, read as DATA OUT.
     bool req_in = SCSI_IN(REQ);
+    if (!req_in && g_scsiHostSyncActive && scsi_accel_host_sync_req_pending())
+    {
+        req_in = true;
+    }
+
+    int phase = 0;
     if (SCSI_IN(CD)) phase |= __scsiphase_cd;
     if (SCSI_IN(IO)) phase |= __scsiphase_io;
     if (SCSI_IN(MSG)) phase |= __scsiphase_msg;
 
-    if (phase == 0 && absolute_time_diff_us(last_online_time, get_absolute_time()) > 100)
+    if (phase == 0 && req_in && g_scsiHostSyncActive)
     {
+        // Target is clearly still on line in DATA OUT phase.
+        // Avoid the BSY check below, as disabling the status input buffer
+        // could make the REQ capture miss or double count pulses.
+        g_scsiHostLastOnlineTime = get_absolute_time();
+    }
+    else if (phase == 0 && absolute_time_diff_us(g_scsiHostLastOnlineTime, get_absolute_time()) >
+                           (g_scsiHostSyncActive ? SCSIHOST_SYNC_BUS_FREE_CHECK_US : 100))
+    {
+        // Disabling the status input buffer makes REQ read as asserted, which the
+        // REQ capture would count as a synchronous REQ pulse. That made the target
+        // seem to be in DATA OUT phase while it was still processing a command.
+        // Pause the capture until the buffer is enabled again.
+        //
+        // REQ pulses that the target sends during the pause are lost, and the
+        // transfer would then hang. With synchronous transfers the check is only
+        // done after the bus has been idle for long, so that it does not happen
+        // while the target is processing a command or seeking.
+        bool syncPaused = g_scsiHostSyncActive && scsi_accel_host_sync_pause();
+
         // Disable OUT_BSY for a short time to see if the target is still on line
         SCSI_OUT(BSY, 0);
         delayMicroseconds(1);
@@ -171,11 +306,17 @@ int scsiHostPhyGetPhase()
 
         // Still online, re-enable OUT_BSY to enable IO buffers
         SCSI_OUT(BSY, 1);
-        last_online_time = get_absolute_time();
+        g_scsiHostLastOnlineTime = get_absolute_time();
+
+        if (syncPaused)
+        {
+            delayMicroseconds(1);
+            scsi_accel_host_sync_resume();
+        }
     }
     else if (phase != 0)
     {
-        last_online_time = get_absolute_time();
+        g_scsiHostLastOnlineTime = get_absolute_time();
     }
 
     if (!req_in)
@@ -193,7 +334,7 @@ int scsiHostPhyGetPhase()
 
 bool scsiHostRequestWaiting()
 {
-    return SCSI_IN(REQ);
+    return SCSI_IN(REQ) || (g_scsiHostSyncActive && scsi_accel_host_sync_req_pending());
 }
 
 // Blocking data transfer
@@ -220,6 +361,7 @@ static inline void scsiHostWriteOneByte(uint8_t value)
     SCSI_OUT(ACK, 1);
     SCSIHOST_WAIT_INACTIVE(REQ);
     SCSI_RELEASE_DATA_REQ();
+    scsiHostSyncRearm();
     SCSI_OUT(ACK, 0);
 }
 
@@ -230,6 +372,7 @@ static inline uint8_t scsiHostReadOneByte(int* parityError)
     uint32_t r = SCSI_IN_DATA();
     SCSI_OUT(ACK, 1);
     SCSIHOST_WAIT_INACTIVE(REQ);
+    scsiHostSyncRearm();
     SCSI_OUT(ACK, 0);
 
 #ifdef ZULUSCSI_WIDE // wide keeps data signals inverted
@@ -255,6 +398,7 @@ static inline void scsiHostWriteOneWord(uint16_t value)
     SCSI_OUT(ACK, 1);
     SCSIHOST_WAIT_INACTIVE(REQ);
     SCSI_RELEASE_DATA_REQ();
+    scsiHostSyncRearm();
     SCSI_OUT(ACK, 0);
 }
 
@@ -265,6 +409,7 @@ static inline uint16_t scsiHostReadOneWord(int* parityError)
     uint32_t r = SCSI_IN_DATA();
     SCSI_OUT(ACK, 1);
     SCSIHOST_WAIT_INACTIVE(REQ);
+    scsiHostSyncRearm();
     SCSI_OUT(ACK, 0);
 
     if (parityError && !scsi_check_parity_16bit(~r))
@@ -283,6 +428,17 @@ uint32_t scsiHostWrite(const uint8_t *data, uint32_t count)
 
     int cd_start = SCSI_IN(CD);
     int msg_start = SCSI_IN(MSG);
+
+    if (g_scsiHostSyncActive && !SCSI_IN(IO) && !cd_start && !msg_start)
+    {
+        // Synchronous DATA OUT phase
+        uint32_t sent = scsi_accel_host_sync_write(data, count, g_scsiHostBusWidth, &g_scsiHostPhyReset);
+        if (sent < count)
+        {
+            logmsg("scsiHostWrite: sent ", (int)sent, " bytes, expected ", (int)count);
+        }
+        return sent;
+    }
 
     for (uint32_t i = 0; i < count; i++)
     {
@@ -331,9 +487,16 @@ uint32_t scsiHostRead(uint8_t *data, uint32_t count)
     int cd_start = SCSI_IN(CD);
     int msg_start = SCSI_IN(MSG);
 
-    if ((count & 1) == 0 && ((uint32_t)data & 1) == 0)
+    if (g_scsiHostSyncActive && SCSI_IN(IO) && !cd_start && !msg_start)
     {
-        // Even number of bytes, use accelerated routine
+        // Synchronous DATA IN phase
+        count = scsi_accel_host_sync_read(data, count, parityError, g_scsiHostBusWidth, &g_scsiHostPhyReset);
+    }
+    else if (!g_scsiHostSyncActive && (count & 1) == 0 && ((uint32_t)data & 1) == 0)
+    {
+        // Even number of bytes, use accelerated routine.
+        // Not used when synchronous mode is active, because the PIO negates ACK
+        // on the last byte before REQ capture could be restarted.
         count = scsi_accel_host_read(data, count, parityError, g_scsiHostBusWidth, &g_scsiHostPhyReset);
     }
     else
@@ -400,10 +563,38 @@ uint32_t scsiHostRead(uint8_t *data, uint32_t count)
     }
 }
 
+uint32_t scsiHostReadMessageByteWithATN(uint8_t *data)
+{
+    uint32_t start = millis();
+    while (!SCSI_IN(REQ) && !g_scsiHostPhyReset && (millis() - start) < 10000)
+    {
+        // Wait for REQ asserted
+    }
+
+    if (g_scsiHostPhyReset || !SCSI_IN(REQ) || !SCSI_IN(IO) || !SCSI_IN(CD) || !SCSI_IN(MSG))
+    {
+        logmsg("scsiHostReadMessageByteWithATN: target left MESSAGE IN phase");
+        return 0;
+    }
+
+    uint32_t r = SCSI_IN_DATA();
+    SCSI_OUT(ACK, 1);
+    SCSI_OUT(ATN, 1);
+    SCSIHOST_WAIT_INACTIVE(REQ);
+    scsiHostSyncRearm();
+    SCSI_OUT(ACK, 0);
+
+    *data = (uint8_t)r;
+    scsiLogDataIn(data, 1);
+    return 1;
+}
+
 // Release bus signals and expect the target to do the same.
 // Cycles ACK in case target still holds BSY and REQ.
 void scsiHostWaitBusFree()
 {
+    // Any extra bytes below are transferred with the asynchronous handshake
+    scsiHostSyncStop();
     SCSI_RELEASE_OUTPUTS();
 
     sleep_us(2);
@@ -458,6 +649,8 @@ void scsiHostWaitBusFree()
 void scsiHostPhyRelease()
 {
     scsiLogInitiatorPhaseChange(BUS_FREE);
+    scsiHostSyncStop();
+    g_scsiHostSelectedTarget = -1;
     SCSI_RELEASE_OUTPUTS();
 }
 

@@ -254,6 +254,8 @@ If image file is found but configuration is missing, a default configuration is 
 
 An annotated example config file is available here: [zuluscsi.ini](zuluscsi.ini).
 
+See [Manual media loading](docs/ManualMediaLoad.md) for the options to stop automatic reinsertion and image switching, and to leave a removable drive empty after eject.
+
 Performance
 -----------
 Performance information for the various ZuluSCSI hardware models is [documented separately, here](https://github.com/ZuluSCSI/ZuluSCSI-firmware/wiki/Performance)
@@ -361,13 +363,15 @@ On compact model, pins are available on 4-pin I2C header J305 ([image](docs/Zulu
 
 SCSI initiator mode
 -------------------
-The **full-size** ZuluSCSI Blaster, ZuluSCSI RP2040, and Pico OSHW models support SCSI initiator mode for reading SCSI drives.
-When enabled by the DIP switch, the ZuluSCSI Blaster/RP2040 will scan for SCSI drives on the bus and copy the data as `HDxx_imaged.hda` to the SD card.
+The ZuluSCSI Wide and the **full-size** ZuluSCSI Blaster, ZuluSCSI RP2040, and Pico OSHW models support SCSI initiator mode for reading SCSI drives.
+When enabled by the DIP switch, the ZuluSCSI will scan for SCSI drives on the bus and copy the data as `HDxx-imaged.hda` to the SD card.
 
 LED indications in initiator mode:
 
 - Short blink once a second: idle, searching for SCSI drives
 - Fast blink 4 times per second: copying data. The blink acts as a progress bar: first it is short and becomes longer when data copying progresses.
+- Continuous rapid blink: a chunk has been imaged and more remain, remove the SD card (see [Imaging a drive in chunks](#imaging-a-drive-in-chunks))
+- Continuous blink at a quarter of that speed: the SD card has been removed after a chunk, insert the next SD card
 
 The firmware retries reads up to 5 times and attempts to skip any sectors that have problems.
 Any read errors are logged into `zululog.txt`.
@@ -375,6 +379,32 @@ Any read errors are logged into `zululog.txt`.
 Alternatively, if SD card is not inserted, the SCSI drive will be available to PC through USB connection.
 The drive shows up as mass storage device (USB MSC).
 Currently this primarily supports SCSI harddrives, but basic read access is supported for CD-ROM and other SCSI devices.
+
+### Imaging a drive in chunks
+
+A drive larger than the SD card can be imaged in several parts (chunks), one SD card per chunk.
+Set these in the `[SCSI]` section of `zuluscsi.ini`. Values can be decimal or hex (`0x...`), and the sector settings take priority over the MB settings (1 MB = 1048576 bytes).
+
+| Setting | Meaning |
+| --- | --- |
+| `InitiatorStartSector` / `InitiatorStartMB` | Where imaging starts. Default 0. |
+| `InitiatorMaxSectors` / `InitiatorMaxMB` | Size of each chunk. Default 0 = to the end. |
+| `InitiatorEndSector` / `InitiatorEndMB` | Imaging stops before this position, which is not imaged. Default 0 = end of drive. |
+| `InitiatorAutoChunk` | Set to 1 to continue automatically from where the previous chunk ended each time an SD card is inserted. Needs `InitiatorMaxSectors` or `InitiatorMaxMB`. |
+
+Each chunk is saved with its block size and first LBA in the name, e.g. `HD00_512-imaged-LBAStart-0008388608.hda`, so the chunks can be joined in LBA order afterwards.
+
+With `InitiatorAutoChunk = 1`, image the first chunk, then swap in the next SD card when the LED and the log say so; the next chunk starts where the previous one ended.
+The position is kept only in memory, so do not power off the ZuluSCSI between SD cards.
+Without `InitiatorAutoChunk`, the log tells you the `InitiatorStartSector` value to use for the next chunk.
+
+While any chunking setting is set, removing the SD card does not switch to USB mass storage mode; the ZuluSCSI waits for the next SD card instead.
+A drive is marked as done only once its last chunk has been imaged.
+When a chunk has been imaged and more remain, the LED blinks rapidly, like a media eject, until the SD card is removed, then at a quarter of that speed until the next SD card is inserted.
+After the last chunk the LED goes back to the normal idle blink.
+
+On the USB serial console, the scan status line shows `[C]` for a SCSI ID that still has chunks to image.
+With `InitiatorAutoChunk`, it blinks between `[*]` and `[C]` while waiting for the SD card to be swapped.
 
 Depending on hardware setup, you may need to mount diode `D205` and jumper `JP201` to supply `TERMPWR` to the SCSI bus.
 This is necessary if the drives do not supply their own SCSI terminator power.

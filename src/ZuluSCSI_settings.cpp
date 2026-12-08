@@ -29,6 +29,8 @@
 #include <ZuluSCSI_platform_config.h>
 #include "ZuluSCSI_platform.h"
 #include <strings.h>
+#include <stdio.h>
+#include <inttypes.h>
 #include <minIni.h>
 #include <minIni_cache.h>
 
@@ -602,14 +604,38 @@ static void readIniSCSIDeviceSetting(scsi_device_settings_t &cfg, const char *se
 
     cfg.nameFromImage =  log_ini_getbool(section, "NameFromImage", cfg.nameFromImage, CONFIGFILE, log_settings);
     cfg.rightAlignStrings =  log_ini_getbool(section, "RightAlignStrings", cfg.rightAlignStrings , CONFIGFILE, log_settings);
+    // ReinsertDisable and ManualMediaLoad are read first: they change the defaults of the
+    // reinsert settings below, which can then still be enabled explicitly
+    // (except under ManualMediaLoad, which is enforced after all settings are read).
+    cfg.reinsertDisable = log_ini_getbool(section, "ReinsertDisable", cfg.reinsertDisable, CONFIGFILE, log_settings);
+    cfg.manualMediaLoad = log_ini_getbool(section, "ManualMediaLoad", cfg.manualMediaLoad, CONFIGFILE, log_settings);
+    if (cfg.manualMediaLoad)
+    {
+        cfg.reinsertDisable = true;
+        cfg.autoAdvanceImage = false;
+    }
+    if (cfg.reinsertDisable)
+    {
+        cfg.reinsertOnInquiry = false;
+        cfg.reinsertAfterEject = false;
+    }
     cfg.reinsertOnInquiry =  log_ini_getbool(section, "ReinsertCDOnInquiry", cfg.reinsertOnInquiry, CONFIGFILE, log_settings);
     cfg.reinsertAfterEject =  log_ini_getbool(section, "ReinsertAfterEject", cfg.reinsertAfterEject, CONFIGFILE, log_settings);
+    cfg.autoAdvanceImage = log_ini_getbool(section, "AutoAdvanceImage", cfg.autoAdvanceImage, CONFIGFILE, log_settings);
     cfg.reinsertImmediately =  log_ini_getbool(section, "ReinsertImmediately", cfg.reinsertImmediately, CONFIGFILE, log_settings);
     cfg.ejectOnStop =  log_ini_getbool(section, "EjectOnStop", cfg.ejectOnStop, CONFIGFILE, log_settings);
     cfg.tapeImageLoop = log_ini_getbool(section, "TapeImageLoop", cfg.tapeImageLoop, CONFIGFILE, log_settings);
     cfg.activityLed = log_ini_getl(section, "ActivityLED", cfg.activityLed, CONFIGFILE, log_settings);
     cfg.keepCurrentImageOnBusReset =  log_ini_getbool(section, "KeepCurrentImageOnBusReset", cfg.keepCurrentImageOnBusReset, CONFIGFILE, log_settings);
     cfg.disableMacSanityCheck =  log_ini_getbool(section, "DisableMacSanityCheck", cfg.disableMacSanityCheck, CONFIGFILE, log_settings);
+
+    if (cfg.manualMediaLoad && (cfg.reinsertOnInquiry || cfg.reinsertAfterEject || cfg.autoAdvanceImage))
+    {
+        logmsg("---- ManualMediaLoad is set in [", section, "]: ignoring ReinsertCDOnInquiry, ReinsertAfterEject and AutoAdvanceImage");
+        cfg.reinsertOnInquiry = false;
+        cfg.reinsertAfterEject = false;
+        cfg.autoAdvanceImage = false;
+    }
 
     cfg.sectorSDBegin =  log_ini_getl(section, "SectorSDBegin", cfg.sectorSDBegin, CONFIGFILE, log_settings);
     cfg.sectorSDEnd =  log_ini_getl(section, "SectorSDEnd", cfg.sectorSDEnd, CONFIGFILE, log_settings);
@@ -751,6 +777,8 @@ scsi_system_settings_t *ZuluSCSISettings::initSystem(const char *presetName, boo
     cfgSys.cowBufferSize = DEFAULT_COW_BUFFER_SIZE;
 #endif
 
+    cfgSys.legacySerialNumber = false;
+
 // setting set for all or specific devices
     cfgDev.deviceType = S2S_CFG_NOT_SET;
     cfgDev.deviceTypeModifier = 0;
@@ -795,6 +823,9 @@ scsi_system_settings_t *ZuluSCSISettings::initSystem(const char *presetName, boo
     cfgDev.tapeImageLoop = true; // Default: preserve legacy IMG wraparound
     cfgDev.as400TapeModel = 0; // Default AS400_CISC tape: IBM 4100
     cfgDev.activityLed = -1; // Default: activity LED off for network devices only
+    cfgDev.reinsertDisable = false;
+    cfgDev.autoAdvanceImage = true; // Default: eject switches to the next image
+    cfgDev.manualMediaLoad = false;
 
 
     // System-specific defaults
@@ -1007,6 +1038,8 @@ scsi_system_settings_t *ZuluSCSISettings::initSystem(const char *presetName, boo
 
     cfgSys.dumpCachedSettings = log_ini_getbool("SCSI", "DumpCachedSettings", cfgSys.dumpCachedSettings, CONFIGFILE, log_settings);
 
+    cfgSys.legacySerialNumber = log_ini_getbool("SCSI", "LegacySerialNumber", cfgSys.legacySerialNumber, CONFIGFILE, log_settings);
+
     // No need to log this setting - it will print info when true
     cfgSys.printProfiles = ini_getbool("SCSI", "PrintProfiles", cfgSys.printProfiles, CONFIGFILE);
 
@@ -1046,6 +1079,7 @@ scsi_system_settings_t *ZuluSCSISettings::initSystem(const char *presetName, boo
     log_ini_getbool("SCSI", "InitiatorMSC", false, CONFIGFILE, log_settings);
     log_ini_getl("SCSI", "InitiatorMSCInitDelay", 0, CONFIGFILE, log_settings);
     log_ini_getl("SCSI", "InitiatorBusWidth", PLATFORM_MAX_BUS_WIDTH, CONFIGFILE, log_settings, &log_getl_bus_width);
+    log_ini_getl("SCSI", "InitiatorMaxSyncSpeed", 10, CONFIGFILE, log_settings);
     log_ini_getbool("SCSI", "InitiatorUseRead10", false, CONFIGFILE, log_settings);
 
     log_ini_gets("SCSI", "WiFiMACAddress", "", tmp, sizeof(tmp), CONFIGFILE, log_settings);
@@ -1142,16 +1176,22 @@ scsi_device_settings_t* ZuluSCSISettings::initDevice(uint8_t scsiId, S2S_CFG_TYP
             sd_sn = sd_cid.psn();
         }
 
+        // Default: "v<FW_VER_NUM> <SD card serial in hex>", e.g. "v2026.12.03 1A2B3C4D".
+        // LegacySerialNumber = 1: only the SD card serial, e.g. "1A2B3C4D".
+        // AS/400 systems always use the SD card serial only, as they identify
+        // disks by serial number and it must not change with a firmware update.
+        // Both are right aligned below.
+        char sn[sizeof(cfg.serial) + 1];
+        if (m_sys.legacySerialNumber || (m_sys.quirks & S2S_CFG_QUIRKS_AS400))
+        {
+            snprintf(sn, sizeof(sn), "%08" PRIX32, sd_sn);
+        }
+        else
+        {
+            snprintf(sn, sizeof(sn), "v" FW_VER_NUM " %08" PRIX32, sd_sn);
+        }
         memset(cfg.serial, 0, sizeof(cfg.serial));
-        const char *nibble = "0123456789ABCDEF";
-        cfg.serial[0] = nibble[(sd_sn >> 28) & 0xF];
-        cfg.serial[1] = nibble[(sd_sn >> 24) & 0xF];
-        cfg.serial[2] = nibble[(sd_sn >> 20) & 0xF];
-        cfg.serial[3] = nibble[(sd_sn >> 16) & 0xF];
-        cfg.serial[4] = nibble[(sd_sn >> 12) & 0xF];
-        cfg.serial[5] = nibble[(sd_sn >>  8) & 0xF];
-        cfg.serial[6] = nibble[(sd_sn >>  4) & 0xF];
-        cfg.serial[7] = nibble[(sd_sn >>  0) & 0xF];
+        memcpy(cfg.serial, sn, strlen(sn));
     }
 
 

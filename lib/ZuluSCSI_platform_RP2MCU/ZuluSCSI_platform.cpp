@@ -1159,6 +1159,9 @@ uint32_t platform_write_to_serial(uint8_t* data, uint32_t len)
 // off that hot path while still letting long-running loops report progress.
 #define USB_LOG_POLL_INTERVAL_MS 50
 
+// A line written by platform_write_console() has not been ended
+static bool g_usb_console_line_open;
+
 // Send log data to USB UART if USB is connected.
 // Data is retrieved from the shared log ring buffer and
 // this function sends as much as fits in USB CDC buffer.
@@ -1193,6 +1196,13 @@ static int32_t usb_log_poll()
 
     // If the USB CDC buffer is full this may write nothing at all
     uint32_t actual = 0;
+    if (g_usb_console_line_open)
+    {
+        // Start the log output on a new line
+        if (Serial.availableForWrite() < 2) return available;
+        Serial.write((const uint8_t *)"\r\n", 2);
+        g_usb_console_line_open = false;
+    }
     if (Serial.availableForWrite())
     {
         actual = Serial.write(data, len);
@@ -1214,6 +1224,27 @@ void platform_flush_usb_log()
     {
         platform_reset_watchdog();
     }
+}
+
+void platform_write_console(const char *text)
+{
+    if (!platform_serial_connected()) return;
+    platform_flush_usb_log();
+
+    const uint8_t *p = (const uint8_t *)text;
+    uint32_t remaining = strlen(text);
+    uint32_t start = millis();
+    while (remaining > 0 && (uint32_t)(millis() - start) < 100)
+    {
+        uint32_t sent = platform_write_to_serial((uint8_t *)p, remaining);
+        if (sent > 0) start = millis();
+        p += sent;
+        remaining -= sent;
+        platform_reset_watchdog();
+    }
+
+    size_t len = strlen(text);
+    g_usb_console_line_open = (len > 0 && text[len - 1] != '\n');
 }
 
 // Grab input from USB Serial terminal

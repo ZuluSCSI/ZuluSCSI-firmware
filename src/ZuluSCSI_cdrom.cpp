@@ -1278,6 +1278,9 @@ void cdromCloseTray(image_config_t &img)
     if (img.ejected)
     {
         uint8_t target = img.scsiId & S2S_CFG_TARGET_ID_BITS;
+        // ManualMediaLoad: only an operator-selected image reopens the backing file after eject.
+        if (g_scsi_settings.getDevice(target)->manualMediaLoad && !img.file.isOpen())
+            return;
         dbgmsg("------ CDROM close tray on ID ", (int)target);
         img.ejected = false;
         img.cdrom_events = 2; // New media
@@ -1299,24 +1302,30 @@ void cdromPerformEject(image_config_t &img)
     // terminate audio playback if active on this target (MMC-1 Annex C)
     audio_stop(target);
 #endif
+    const auto *cfg = g_scsi_settings.getDevice(target);
     if (!img.ejected)
     {
         blink_cancel();
-        blinkStatus(g_scsi_settings.getDevice(target)->ejectBlinkTimes, g_scsi_settings.getDevice(target)->ejectBlinkPeriod);
+        blinkStatus(cfg->ejectBlinkTimes, cfg->ejectBlinkPeriod);
         dbgmsg("------ CDROM open tray on ID ", (int)target);
         img.ejected = true;
         img.cdrom_events = 3; // Media removal
-        switchNextImage(img); // Switch media for next time
+        if (cfg->manualMediaLoad)
+            scsiDiskManualMediaLoadRemoveMedium(img);
+        else if (cfg->autoAdvanceImage)
+            switchNextImage(img); // Switch media for next time
 
-        if (g_scsi_settings.getDevice(target)->reinsertImmediately)
+        if (cfg->reinsertImmediately)
         {
             cdromCloseTray(img);
         }
     }
-    else
+    else if (!cfg->manualMediaLoad)
     {
         cdromCloseTray(img);
     }
+    // ManualMediaLoad: a repeated eject leaves the drive as it is, so an image
+    // the operator has already selected stays selected.
 }
 
 // Reinsert any ejected CDROMs on reboot

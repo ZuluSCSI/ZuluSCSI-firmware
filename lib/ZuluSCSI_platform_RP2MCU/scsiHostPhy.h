@@ -1,5 +1,5 @@
 /** 
- * ZuluSCSI™ - Copyright (c) 2022-2025 Rabbit Hole Computing™
+ * ZuluSCSI™ - Copyright (c) 2022-2026 Rabbit Hole Computing™
  * 
  * ZuluSCSI™ firmware is licensed under the GPL version 3 or any later version. 
  * 
@@ -33,6 +33,10 @@ extern volatile int g_scsiHostPhyReset;
 // Release bus and pulse RST signal, initialize PHY to host mode.
 void scsiHostPhyReset(void);
 
+// Number of bus resets done by scsiHostPhyReset().
+// A bus reset returns all targets to 8-bit asynchronous transfers.
+uint32_t scsiHostPhyResetCount(void);
+
 // Select a device, id 0-7.
 // target_id - target device id 0-7
 // initiator_id - host device id 0-7
@@ -46,6 +50,18 @@ void scsiHostPhySetATN(bool atn);
 // busWidth - 0 for 8-bit, 1 for 16-bit
 void scsiHostSetBusWidth(int busWidth);
 
+// Largest REQ/ACK offset supported for synchronous transfers
+int scsiHostPhyMaxSyncOffset();
+
+// Store the synchronous transfer agreement negotiated with a target.
+// It is used for the data phases of all following commands to that target,
+// until changed or until the next bus reset. If the target is selected, it
+// also applies to the rest of the connection: set it before the last byte of
+// the message exchange is transferred.
+// syncPeriod - transfer period factor (period / 4 ns) from the SDTR message
+// syncOffset - REQ/ACK offset, 0 for asynchronous transfers
+void scsiHostPhySetSyncAgreement(int target_id, int syncPeriod, int syncOffset);
+
 // Read the current communication phase as signaled by the target
 // Matches SCSI_PHASE enumeration from scsi.h.
 int scsiHostPhyGetPhase();
@@ -57,6 +73,13 @@ bool scsiHostRequestWaiting();
 // These return the actual number of bytes transferred.
 uint32_t scsiHostWrite(const uint8_t *data, uint32_t count);
 uint32_t scsiHostRead(uint8_t *data, uint32_t count);
+
+// Read the last byte of a message from the target in MESSAGE IN phase, and
+// assert ATN before releasing ACK on it, to answer the message in MESSAGE OUT
+// phase. ATN must not be asserted before the byte has been transferred, or the
+// target may change to MESSAGE OUT phase without sending it.
+// Returns the number of bytes received, 0 or 1.
+uint32_t scsiHostReadMessageByteWithATN(uint8_t *data);
 
 // Release bus signals and expect the target to do the same.
 // Cycles ACK in case target still holds BSY and REQ.

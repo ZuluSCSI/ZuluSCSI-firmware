@@ -260,10 +260,20 @@ void s2s_scsiInquiry()
 #endif
 		else if (pageCode == 0x80)
 		{
-			memcpy(scsiDev.data, UnitSerialNumber, sizeof(UnitSerialNumber));
-			scsiDev.dataLen = sizeof(UnitSerialNumber);
+			// The serial is right aligned and space padded. A serial that fits in
+			// 16 characters gets the same 16-byte page as earlier firmware.
 			const S2S_TargetCfg* config = scsiDev.target->cfg;
-			memcpy(&scsiDev.data[4], config->serial, sizeof(config->serial));
+			const char *serial = config->serial;
+			uint8_t serialLen = sizeof(config->serial);
+			while (serialLen > 16 && serial[0] == ' ')
+			{
+				serial++;
+				serialLen--;
+			}
+			memcpy(scsiDev.data, UnitSerialNumber, 4);
+			scsiDev.data[3] = serialLen; // Page length
+			memcpy(&scsiDev.data[4], serial, serialLen);
+			scsiDev.dataLen = 4 + serialLen;
 			scsiDev.phase = DATA_IN;
 		}
 		else if (pageCode == 0x81)
