@@ -145,6 +145,11 @@ SECTIONS
         *(.text*mountSDCard*)
         *(.text*set_timings_from_file*)
         *(.text*scsiInit*)
+        *(.text*check_for_unused_update_files*)
+        *(.text*iotrace_init*)
+        *(.text*iotrace_load_setting*)
+        *(.text*init_eject_button*)
+        *(.text*readSCSIDeviceConfig*)
 
         /* ROM drive setup and FW upgrade that is done only during init */
         *(.text*romDriveClear*)
@@ -236,6 +241,31 @@ SECTIONS
         *ZuluSCSI_msc_initiator.cpp.o(.text .text*)
         *scsi_accel_host*(.text .text*)
         *scsiHostPhy*(.text .text*)
+
+        /* SD card erase / zero / free-space helpers. Bounded by SD erase and
+         * read latency, so running from flash costs nothing measurable.
+         * sdScrubPoll() and its tiny helpers (bus_active, led_set) are left in
+         * RAM because they are called on every main loop iteration. */
+        *ZuluSCSI_sd_zero.cpp.o(.text .text*)
+        *ZuluSCSI_sd_fsfree.cpp.o(.text .text*)
+        *ZuluSCSI_sd_scrub.cpp.o(.text*sdTrimStart* .text*start_pass* .text*sdScrubReset*)
+
+        /* UNMAP / WRITE SAME / manual media load. Not performance critical. */
+        *(.text*scsiDiskWriteSame*)
+        *(.text*doUnmapParameters*)
+        *(.text*scsiDiskUnmapVpdPage*)
+        *(.text*scsiDiskUnmapAdvertised*)
+        *(.text*scsiDiskManualMediaLoad*)
+        *(.text*isAS400ProfileMissing*)
+
+        /* SD card init and console output that only run at init or in
+         * initiator mode. */
+        *(.text*platform_sd_card_init*)
+        *(.text*platform_write_console*)
+
+        /* SD card navigator, used by the control board browser and for
+         * cue/bin discovery while scanning images. */
+        *SDNavigator.cpp.o(.text .text*)
 
         /* Filesystem functions that are not performance-critical.
          * Mostly used during initialization only. */
@@ -342,6 +372,63 @@ SECTIONS
         /* Manually pull in some of the larger constants into flash to leave more RAM free */
         *as400_tape_values.cpp.o(.rodata .rodata*)
         *as400_values.cpp.o(.rodata .rodata*)
+
+        /* Constants belonging to code that already runs from flash (see .text) */
+        *ZuluSCSI_settings.cpp.o(.rodata .rodata*)
+        *ZuluSCSI_initiator.cpp.o(.rodata .rodata*)
+        *ZuluSCSI_msc_initiator.cpp.o(.rodata .rodata*)
+        *scsi_accel_host*(.rodata .rodata*)
+        *scsiHostPhy*(.rodata .rodata*)
+        *ZuluSCSI_sd_zero.cpp.o(.rodata .rodata*)
+        *ZuluSCSI_sd_fsfree.cpp.o(.rodata .rodata*)
+        *ZuluSCSI_sd_scrub.cpp.o(.rodata .rodata*)
+        *SDNavigator.cpp.o(.rodata .rodata*)
+        *(.rodata*scsiDiskWriteSame*)
+        *(.rodata*doUnmapParameters*)
+        *(.rodata*scsiDiskManualMediaLoad*)
+        *(.rodata*platform_sd_card_init*)
+
+        /* Startup-only strings. The matching code is already placed in flash
+         * by the .text section above, so keep its log/format strings there too. */
+        *(.rodata*findHDDImages*)
+        *(.rodata*reinitSCSI*)
+        *(.rodata*createImage*)
+        *(.rodata*kiosk_restore_images*)
+        *(.rodata*init_logfile*)
+        *(.rodata*zuluscsi_setup*)
+        *(.rodata*firmware_update*)
+        *(.rodata*verify_extracted_firmware*)
+        *(.rodata*check_for_unused_update_files*)
+        *(.rodata*print_sd_info*)
+        *(.rodata*mountSDCard*)
+        *(.rodata*iotrace_init*)
+        *(.rodata*iotrace_load_setting*)
+        *(.rodata*init_eject_button*)
+        *(.rodata*platform_init*)
+        *(.rodata*platform_late_init*)
+        *(.rodata*platform_enter_msc*)
+        *(.rodata*platform_network_wifi_join*)
+        *(.rodata*set_timings_from_file*)
+        *(.rodata*SdioCard*begin*)
+        *(.rodata*scsi_accel_rp2040_init*)
+        *(.rodata*s2s_configInit*)
+        *(.rodata*scsiDiskOpenHDDImage*)
+        *(.rodata*scsiDiskGetNextImageName*)
+        *(.rodata*scsiDiskActivateRomDrive*)
+        *(.rodata*scsiDiskProgramRomDrive*)
+        *(.rodata*scsiDiskLoadConfig*)
+        *(.rodata*scsiDiskSetImageConfig*)
+        *(.rodata*scsiDiskFilenameValid*)
+        *(.rodata*getBlockSize*)
+        *(.rodata*romDriveClear*)
+        *(.rodata*romDriveCheckPresent*)
+        *(.rodata*ImageBackingStore*open*)
+        *(.rodata*ImageBackingStoreC1*)
+        *(.rodata*ImageBackingStoreC2*)
+        *QuirksCheck.cpp.o(.rodata .rodata*)
+        *zpdb.cpp.o(.rodata .rodata*)
+        *zpdb_profiles.cpp.o(.rodata .rodata*)
+        *custom_profiles.cpp.o(.rodata .rodata*)
 
 
         *(.srodata*)
