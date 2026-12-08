@@ -1072,7 +1072,7 @@ void patchDevice(uint8_t target_idx)
         safeCopyString(cfg->vendor, map.Vendor, 8);
         safeCopyString(cfg->prodId, map.ProdId, 16);
         safeCopyString(cfg->revision, map.Revision, 4);
-        safeCopyString(cfg->serial, map.Serial, 16);
+        safeCopyString(cfg->serial, map.Serial, 20);
 
         if (!map.IsRom && !map.IsRaw)
         {

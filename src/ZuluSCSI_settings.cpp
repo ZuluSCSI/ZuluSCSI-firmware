@@ -29,6 +29,8 @@
 #include <ZuluSCSI_platform_config.h>
 #include "ZuluSCSI_platform.h"
 #include <strings.h>
+#include <stdio.h>
+#include <inttypes.h>
 #include <minIni.h>
 #include <minIni_cache.h>
 
@@ -753,6 +755,8 @@ scsi_system_settings_t *ZuluSCSISettings::initSystem(const char *presetName, boo
     cfgSys.cowBufferSize = DEFAULT_COW_BUFFER_SIZE;
 #endif
 
+    cfgSys.legacySerialNumber = false;
+
 // setting set for all or specific devices
     cfgDev.deviceType = S2S_CFG_NOT_SET;
     cfgDev.deviceTypeModifier = 0;
@@ -972,6 +976,8 @@ scsi_system_settings_t *ZuluSCSISettings::initSystem(const char *presetName, boo
 
     cfgSys.dumpCachedSettings = log_ini_getbool("SCSI", "DumpCachedSettings", cfgSys.dumpCachedSettings, CONFIGFILE, log_settings);
 
+    cfgSys.legacySerialNumber = log_ini_getbool("SCSI", "LegacySerialNumber", cfgSys.legacySerialNumber, CONFIGFILE, log_settings);
+
     // No need to log this setting - it will print info when true
     cfgSys.printProfiles = ini_getbool("SCSI", "PrintProfiles", cfgSys.printProfiles, CONFIGFILE);
 
@@ -1108,16 +1114,22 @@ scsi_device_settings_t* ZuluSCSISettings::initDevice(uint8_t scsiId, S2S_CFG_TYP
             sd_sn = sd_cid.psn();
         }
 
+        // Default: "v<FW_VER_NUM> <SD card serial in hex>", e.g. "v2026.12.03 1A2B3C4D".
+        // LegacySerialNumber = 1: only the SD card serial, e.g. "1A2B3C4D".
+        // AS/400 systems always use the SD card serial only, as they identify
+        // disks by serial number and it must not change with a firmware update.
+        // Both are right aligned below.
+        char sn[sizeof(cfg.serial) + 1];
+        if (m_sys.legacySerialNumber || (m_sys.quirks & S2S_CFG_QUIRKS_AS400))
+        {
+            snprintf(sn, sizeof(sn), "%08" PRIX32, sd_sn);
+        }
+        else
+        {
+            snprintf(sn, sizeof(sn), "v" FW_VER_NUM " %08" PRIX32, sd_sn);
+        }
         memset(cfg.serial, 0, sizeof(cfg.serial));
-        const char *nibble = "0123456789ABCDEF";
-        cfg.serial[0] = nibble[(sd_sn >> 28) & 0xF];
-        cfg.serial[1] = nibble[(sd_sn >> 24) & 0xF];
-        cfg.serial[2] = nibble[(sd_sn >> 20) & 0xF];
-        cfg.serial[3] = nibble[(sd_sn >> 16) & 0xF];
-        cfg.serial[4] = nibble[(sd_sn >> 12) & 0xF];
-        cfg.serial[5] = nibble[(sd_sn >>  8) & 0xF];
-        cfg.serial[6] = nibble[(sd_sn >>  4) & 0xF];
-        cfg.serial[7] = nibble[(sd_sn >>  0) & 0xF];
+        memcpy(cfg.serial, sn, strlen(sn));
     }
 
 
