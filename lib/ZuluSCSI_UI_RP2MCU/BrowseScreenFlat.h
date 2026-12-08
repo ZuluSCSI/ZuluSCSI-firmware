@@ -19,60 +19,54 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 **/
 
+// Flat browser: every image of the device in one list, either across all of its
+// folders, one cache category, the IMGx entries or the prefix matched files.
+// The image name is on the top two rows like the Info screen, in double size text and again
+// in normal size below it, but with a blank gap where it loops round rather than the SCSI ID
+// and device icon. The image's size and its position in the list are on the bottom row.
+// Controls are in BrowseScreenBase.
+
 #if defined(CONTROL_BOARD)
 
 #ifndef BROWSESCREENFLAT_H
 #define BROWSESCREENFLAT_H
 
-#include "Screen.h"
+#include "BrowseScreenBase.h"
+#include "ImageNameRows.h"
 #include "control_global.h"
 
-class BrowseScreenFlat : public Screen
+class BrowseScreenFlat : public BrowseScreenBase
 {
 public:
-    BrowseScreenFlat(Adafruit_SSD1306 *display) : Screen(display) { _currntBrowseScreenType = -1; }
+    BrowseScreenFlat(Adafruit_SSD1306 *display) : BrowseScreenBase(display), _totalObjects(0), _catChar('_'), _currntBrowseScreenType(-1), _name(display) {}
 
     SCREEN_TYPE screenType() { return SCREEN_BROWSE_FLAT; }
 
     void init(int index);
     void draw();
-
-    void shortRotaryPress();
-    void shortUserPress();
-    void shortEjectPress();
-    void rotaryChange(int direction);
+    void tick();
 
     void virtual sdCardStateChange(bool cardIsPresent);
 
-private:
-    int _scsiId;
-    DeviceMap *_deviceMap;
+protected:
+    int totalItems();
+    void loadCurrentItem();
+    void selectCurrentItem();
+    void updateItem();
 
-    char _currentObjectDisplayName[MAX_PATH_LEN];
-    NAV_OBJECT_TYPE _currentObjectType;
-    
-    const char *_back = "..";
-    char _currentObjectName[MAX_PATH_LEN];
-    char _currentObjectPath[MAX_PATH_LEN];
-    u_int64_t _currentObjectSize;
-    int _currentObjectIndex; // index into _totalObjects
-    int _totalObjects;  // Real file total - doesn't include ".." if not root
+private:
+    int _totalObjects;
     char _catChar;
     int _currntBrowseScreenType;
+    ImageNameRows _name;
 
-    // UI
-    int navigateToNextObject();
-    int navigateToPreviousObject();
-    
-    void getCurrentFilenameAndUpdateScrollers();
+    void drawTitle();
+    void drawStatus(int y, bool showStep);
 
-    // 
     void initImgDir(int index);
     void initImgX(int index);
     void initPrefix(int index);
 
-    // Backend
-    void getCurrentFilename();
     void loadSelectedImage();
 };
 

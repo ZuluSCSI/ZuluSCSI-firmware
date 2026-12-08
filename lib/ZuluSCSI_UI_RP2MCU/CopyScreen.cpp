@@ -36,7 +36,14 @@ void CopyScreen::init(int index)
 
   _scsiId = index;
 
-  _progressBar.bounds = Rectangle{{0,18}, {90, 11}};
+  if (isCompact())
+  {
+    _progressBar.bounds = Rectangle{{0,8}, {74, 7}};
+  }
+  else
+  {
+    _progressBar.bounds = Rectangle{{0,18}, {90, 11}};
+  }
   // Init the scroller
   _firstBlock = true;
   
@@ -48,8 +55,14 @@ void CopyScreen::init(int index)
 }
 
 void CopyScreen::draw()
-{ 
-  _display->setCursor(0,0);             
+{
+  if (isCompact())
+  {
+    drawCompact();
+    return;
+  }
+
+  _display->setCursor(0,0);
   _display->print(_bannerText);
   
   _iconX = _display->width();
@@ -151,6 +164,63 @@ void CopyScreen::draw()
 
     }
 #endif
+}
+
+void CopyScreen::drawCompact()
+{
+  // Banner, then progress, then file name or errors, then speed and time remaining.
+  // No room for the device icon, elapsed time or bytes remaining.
+  _display->setCursor(0, 0);
+  _display->print(_bannerText);
+
+  if (_scsiId != SCREEN_ID_OTHER)
+  {
+    _display->fillRect(COMPACT_COLUMN_X, 0, _display->width() - COMPACT_COLUMN_X, 16, BLACK);
+    _iconX = _display->width();
+    _display->setTextSize(2);
+    printNumberFromTheRight(_scsiId, 0, 0);
+    _display->setTextSize(1);
+  }
+
+  _progressBar.Display();
+
+  _display->setCursor(76, 8);
+  dtostrf(_per, 5, 1, _buff);
+  _display->print(_buff);
+  _display->print("%");
+
+  if (_showRetriesAndErrors)
+  {
+    _display->setCursor(0, 16);
+    _display->print("Ret: ");
+    _display->print(TotalRetries);
+    _display->setCursor(68, 16);
+    _display->print("Err: ");
+    _display->print(TotalErrors);
+  }
+  if (_showInfoText)
+  {
+    _display->setCursor(0, 16);
+    _display->print(_infoText);
+  }
+
+  _display->setCursor(0, 24);
+  int speed_kbps = 0;
+  if (BlockTime > 0)
+  {
+    speed_kbps = BlocksInBatch * BlockSize / BlockTime;
+    speed_kbps *= 1000; // BlockTime is in ms
+  }
+  makeImageSizeStr(speed_kbps, _buff);
+  _display->print(_buff);
+  _display->print("Bs");
+
+  float ela = ((float)millis() - (float)_startTime) / 1000.0;
+  float tot = ((float)ela / (float)BlocksCopied) * (float)BlockCount;
+  makeTimeStr((int)(tot - ela), _buff);
+  _display->setCursor(68, 24);
+  _display->print("R:");
+  _display->print(_buff);
 }
 
 void CopyScreen::tick()

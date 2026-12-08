@@ -30,6 +30,18 @@
 #include "control_global.h"
 #include "UISDNavigator.h"
 #include "ZuluSCSI_settings.h"
+#include "UISettings.h"
+
+// 128x64 layout, the name rows where the Info screen has them
+#define FLAT_NAME_Y 14
+#define FLAT_NAME_SMALL_Y 30
+#define FLAT_KIND_Y 42
+#define FLAT_STATUS_Y 54
+
+// 128x32 layout
+#define FLAT_COMPACT_NAME_Y 0
+#define FLAT_COMPACT_NAME_SMALL_Y 16
+#define FLAT_COMPACT_STATUS_Y 24
 
 void BrowseScreenFlat::initImgDir(int index)
 {
@@ -125,36 +137,26 @@ void BrowseScreenFlat::initPrefix(int index)
 void BrowseScreenFlat::sdCardStateChange(bool cardIsPresent)
 {
   _currntBrowseScreenType = -1;
-  strcpy(_deviceMap->LoadedObject, "");
+  if (_deviceMap != NULL)
+  {
+    strcpy(_deviceMap->LoadedObject, "");
+  }
 }
 
 void BrowseScreenFlat::init(int index)
 {
   Screen::init(index);
+  // The name is moved along by tick(), not by a scroller
+  initScrollers(0);
+  applyPendingImageLoad();
+  bool imageChanged = syncDeviceImage(index);
 
-  initScrollers(2);
+  // Coming back to the same device and list keeps the position, otherwise start on the loaded image
+  bool needToInit = imageChanged || _scsiId != index || _currntBrowseScreenType != g_devices[index].BrowseScreenType;
 
-  setupScroller(0, 42, 22, 88, 8, 1);
-  setupScroller(1, 42, 36, 88, 8, 1);
-
-  // If it's the first time into this screen
-  bool needToInit = false;
-  if (_scsiId != index || _currntBrowseScreenType != g_devices[index].BrowseScreenType)
-  {
-    needToInit = true;
-  }
-
-  _currntBrowseScreenType = _deviceMap->BrowseScreenType;
   _scsiId = index;
   _deviceMap = &g_devices[_scsiId];
-
-  if (g_pendingLoadComplete > -1)
-  {
-    // We have return to the Browser from the MessageBox during an image load
-    // so Patch the device now
-    patchDevice(g_pendingLoadComplete);
-    g_pendingLoadComplete = -1;
-  }
+  _currntBrowseScreenType = _deviceMap->BrowseScreenType;
 
   if (needToInit)
   {
@@ -172,136 +174,121 @@ void BrowseScreenFlat::init(int index)
 
       case BROWSE_METHOD_USE_PREFIX:
         initPrefix(index);
+        break;
 
       case BROWSE_METHOD_NOT_BROWSABLE:
         break;
     }
   }
-  
-  getCurrentFilenameAndUpdateScrollers();
+
+  skipBackEntry();
+  updateItem();
+}
+
+int BrowseScreenFlat::totalItems()
+{
+  return _totalObjects;
+}
+
+void BrowseScreenFlat::updateItem()
+{
+  if (!onBackEntry())
+  {
+    loadCurrentItem();
+  }
+  _name.reset();
+}
+
+void BrowseScreenFlat::tick()
+{
+  if (!onBackEntry() && _name.tick(_currentObjectDisplayName))
+  {
+    forceDraw();
+  }
+  Screen::tick();
+}
+
+void BrowseScreenFlat::drawTitle()
+{
+  _display->setCursor(0, 0);
+  _display->print(F("Browse"));
+  int step = getScrollStep();
+  if (step > 1)
+  {
+    _display->print(F(" x"));
+    _display->print(step);
+  }
+  _display->drawLine(0, 10, _display->width() - 1, 10, WHITE);
+}
+
+// The image's size on the left and its position in the list on the right, with the scroll
+// step in front of the position when there's no title row for it
+void BrowseScreenFlat::drawStatus(int y, bool showStep)
+{
+  const char *size = itemSizeText();
+  _display->setCursor(0, y);
+  _display->print(size);
+
+  int step = showStep ? getScrollStep() : 1;
+  char counter[32];
+  for (int attempt = 0; attempt < 2; attempt++)
+  {
+    int n = step > 1 ? snprintf(counter, sizeof(counter), "x%d ", step) : 0;
+    snprintf(counter + n, sizeof(counter) - n, attempt == 0 ? "%d of %d" : "%d/%d", _currentObjectIndex + 1, totalItems());
+    if (textWidth(size) + 6 + textWidth(counter) <= _display->width())
+    {
+      break;
+    }
+  }
+  printRightAligned(counter, _display->width(), y);
 }
 
 void BrowseScreenFlat::draw()
-{   
-  _display->setCursor(0,0);             
-  _display->print(F("Flat Browser"));
-
-  _iconX = _display->width();
-  
-  DeviceMap &map = g_devices[_scsiId];
-
-  _display->setTextSize(2);
-  printNumberFromTheRight(_scsiId, 6, 0);
-  _display->setTextSize(1);
-
-  const uint8_t *deviceIcon = getIconForType((S2S_CFG_TYPE)map.DeviceType, true);
-  drawIconFromRight(deviceIcon, 6, 0);
-
-  _display->drawLine(0,10,_iconX+11,10, 1);
-
-  _display->setCursor(0,36);             
-  _display->print(F("Path: "));     
-
-  _display->setCursor(0,22);             
-  _display->print(F("Item: "));
-
-  _display->setCursor(0,46);             
-  _display->print(F("Size: "));
-  _display->setCursor(42,46);    
-    
-  makeImageSizeStr(_currentObjectSize, _sizeBuffer);
-  _display->print(_sizeBuffer);
-
-  _display->setCursor(0,56);    
-  switch(_currentObjectType)
+{
+  bool compact = isCompact();
+  if (!compact)
   {
-    case NAV_OBJECT_FILE:
-      _display->print(F("File"));
-      break;
-    case NAV_OBJECT_CUE:
-    case NAV_OBJECT_CUE_SIMPLE:
-      _display->print(F("BinCue"));
-      break;
+    drawTitle();
   }
-  
-  _display->setCursor(42,56);    
-  _display->print((_currentObjectIndex+1));
-  _display->print(" of ");
-  _display->print(_totalObjects);
+
+  if (totalItems() == 0)
+  {
+    printCenteredText("No images", compact ? 12 : 28);
+    return;
+  }
+  if (onBackEntry())
+  {
+    if (compact)
+    {
+      drawBackEntry(0, 8, 24, _display->width(), "image");
+    }
+    else
+    {
+      drawBackEntry(16, 10, 54, _display->width(), "image");
+    }
+    return;
+  }
+
+  // Without the SCSI ID and device icon where the name loops round
+  _name.draw(_currentObjectDisplayName, NULL,
+             compact ? FLAT_COMPACT_NAME_Y : FLAT_NAME_Y, compact ? FLAT_COMPACT_NAME_SMALL_Y : FLAT_NAME_SMALL_Y);
+
+  // No room for this on the compact layout
+  if (!compact && (_currentObjectType == NAV_OBJECT_CUE || _currentObjectType == NAV_OBJECT_CUE_SIMPLE))
+  {
+    _display->setCursor(0, FLAT_KIND_Y);
+    _display->print(F("BinCue"));
+  }
+
+  drawStatus(compact ? FLAT_COMPACT_STATUS_Y : FLAT_STATUS_Y, compact);
 }
 
-void BrowseScreenFlat::shortRotaryPress()
+void BrowseScreenFlat::selectCurrentItem()
 {
-  resetScrollerDelay();
-}
-
-void BrowseScreenFlat::shortUserPress()
-{
-  resetScrollerDelay();
-  changeScreen(SCREEN_MAIN, SCREEN_ID_NO_PREVIOUS);
-}
-
-void BrowseScreenFlat::shortEjectPress()
-{
-  logmsg("void BrowseScreenFlat::shortEjectPress() start");
-  resetScrollerDelay();
   loadSelectedImage();
-  logmsg("void BrowseScreenFlat::shortEjectPress() end");
 }
 
-void BrowseScreenFlat::rotaryChange(int direction)
-{
-  resetScrollerDelay();
-  if (direction == 1)
-  {
-    navigateToNextObject();
-  }
-  else if (direction == -1)
-  {
-    navigateToPreviousObject();
-  }
-}
-
-// UI
-
-int BrowseScreenFlat::navigateToNextObject()
-{
-    _currentObjectIndex++;
-    if (_currentObjectIndex == _totalObjects)
-    {
-        _currentObjectIndex = 0;
-    }
-
-    getCurrentFilenameAndUpdateScrollers();
-    forceDraw();
-
-    return 1;
-}
-
-int BrowseScreenFlat::navigateToPreviousObject()
-{
-    _currentObjectIndex--;
-    if (_currentObjectIndex == -1)
-    {
-        _currentObjectIndex = _totalObjects-1;
-    }
-
-    getCurrentFilenameAndUpdateScrollers();
-    forceDraw();
-
-    return 1;
-}
-
-void BrowseScreenFlat::getCurrentFilenameAndUpdateScrollers()
-{
-  getCurrentFilename();
-  setScrollerText(0, _currentObjectDisplayName);
-  setScrollerText(1, _currentObjectPath);
-}
-
-// Backend
-
-void BrowseScreenFlat::getCurrentFilename()
+void BrowseScreenFlat::loadCurrentItem()
 {
   switch(_deviceMap->BrowseMethod)
   {
@@ -351,7 +338,7 @@ void BrowseScreenFlat::loadSelectedImage()
       strcat(g_tmpFilepath, _currentObjectName);
 
       haltUIUpdates();
-      if (loadImageDeferred(_scsiId, g_tmpFilepath, SCREEN_BROWSE_FLAT, _scsiId))
+      if (loadImageDeferred(_scsiId, g_tmpFilepath, SCREEN_INFO, _scsiId))
       {
         UpdateDeviceInfo(_scsiId, g_tmpFilepath, _currentObjectPath, _currentObjectName, _currentObjectType);
       }
@@ -361,10 +348,10 @@ void BrowseScreenFlat::loadSelectedImage()
       strcpy(g_tmpFilepath, _currentObjectName);
 
       haltUIUpdates();
-      if (loadImageDeferred(_scsiId, g_tmpFilepath, SCREEN_BROWSE_FLAT, _scsiId))
+      if (loadImageDeferred(_scsiId, g_tmpFilepath, SCREEN_INFO, _scsiId))
       {
-        strcpy(_deviceMap->Path, "");
-        strcpy(_deviceMap->Filename, _currentObjectName);
+        // The images are in the root folder
+        UpdateDeviceInfo(_scsiId, g_tmpFilepath, "", _currentObjectName, NAV_OBJECT_FILE);
       }
       break;
 
@@ -372,10 +359,10 @@ void BrowseScreenFlat::loadSelectedImage()
       strcpy(g_tmpFilepath, _currentObjectName);
 
       haltUIUpdates();
-      if (loadImageDeferred(_scsiId, g_tmpFilepath, SCREEN_BROWSE_FLAT, _scsiId))
+      if (loadImageDeferred(_scsiId, g_tmpFilepath, SCREEN_INFO, _scsiId))
       {
-        strcpy(_deviceMap->Path, "");
-        strcpy(_deviceMap->Filename, _currentObjectName);
+        // The images are in the root folder
+        UpdateDeviceInfo(_scsiId, g_tmpFilepath, "", _currentObjectName, NAV_OBJECT_FILE);
       }
       break;
 

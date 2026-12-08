@@ -21,6 +21,7 @@
 **/
 #pragma once
 #include <ZuluSCSI_platform_config.h>
+#include "ZuluSCSI_config.h" // ENABLE_COW, which changes the layout of scsi_system_settings_t
 
 // must be in the same order as speed_grade_strings[]  in ZuluSCSI_settings.cpp
 typedef enum
@@ -59,6 +60,25 @@ typedef enum
     WIFI_SECURITY_WPA3,      // WPA3 SAE only
     WIFI_SECURITY_WPA3_WPA2, // WPA3 SAE, also programming the WPA2 PSK
 } zuluscsi_wifi_security_t;
+
+// Control board OLED panel size requested by the ControlBoardDisplaySize setting.
+// CONTROL_BOARD_DISPLAY_128X64 must stay 0 so a zeroed settings struct keeps the default.
+// must be in the same order as control_board_display_size_strings[] in ZuluSCSI_settings.cpp
+typedef enum
+{
+    CONTROL_BOARD_DISPLAY_128X64 = 0,
+    CONTROL_BOARD_DISPLAY_128X32,
+    CONTROL_BOARD_DISPLAY_128X32_ON_64, // the 128x32 screens in the middle of a 128x64 display
+} zuluscsi_control_board_display_size_t;
+
+// Control board user interface chosen by the ControlBoardInterface setting.
+// CONTROL_BOARD_INTERFACE_DEFAULT must stay 0 so a zeroed settings struct keeps the default.
+// must be in the same order as control_board_interface_strings[] in ZuluSCSI_settings.cpp
+typedef enum
+{
+    CONTROL_BOARD_INTERFACE_DEFAULT = 0,
+    CONTROL_BOARD_INTERFACE_SIMPLE_DISPLAY, // only an image name, as large as it fits
+} zuluscsi_control_board_interface_t;
 
 
 typedef enum {
@@ -175,6 +195,14 @@ typedef struct __attribute__((__packed__)) scsi_system_settings_t
 
     // Default SCSI serial number is only the SD card serial number
     bool legacySerialNumber;
+
+    uint8_t controlBoardDisplaySize; // zuluscsi_control_board_display_size_t
+    int8_t controlBoardTextScrollRate; // characters the scrolling image names move at a time, 0 = don't scroll, negative = bounce
+    uint8_t controlBoardInterface; // zuluscsi_control_board_interface_t
+    bool controlBoardCacheAlphabetical; // sort the control board's image cache alphabetically
+    bool controlBoardEEPROMProgramming; // program control board EEPROMs from a ZULUCONTROLBOARDEEPROM*.ini file
+    bool controlBoardDisplaySizeSet; // ControlBoardDisplaySize is in the .ini file, it overrides the control board EEPROM
+    bool controlBoardFlipDisplaySet; // ControlBoardFlipDisplay is in the .ini file, it overrides the control board EEPROM
 } scsi_system_settings_t;
 
 // This struct should only have new setting added to the end
@@ -274,6 +302,12 @@ public:
 
     // convert string to Wi-Fi security mode
     zuluscsi_wifi_security_t stringToWifiSecurity(const char *wifi_security_str);
+
+    // convert string to control board display size
+    zuluscsi_control_board_display_size_t stringToControlBoardDisplaySize(const char *display_size_str);
+
+    // convert string to control board user interface
+    zuluscsi_control_board_interface_t stringToControlBoardInterface(const char *interface_str);
 
     // convert string to AlignUnalignedAccesses mode -- static because it's
     // called from readIniSCSIDeviceSetting(), a free function with no

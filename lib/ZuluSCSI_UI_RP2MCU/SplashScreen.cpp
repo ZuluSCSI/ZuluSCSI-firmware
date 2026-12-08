@@ -34,8 +34,16 @@ void SplashScreen::shortUserPress()
 
 void SplashScreen::draw()
 {
-  _display->setTextSize(1);             
-  _display->setTextColor(SSD1306_WHITE);        
+  _display->setTextSize(1);
+  _display->setTextColor(SSD1306_WHITE);
+  if (isCompact())
+  {
+    // Small logo on the left, banner wrapped onto as many lines as it needs on the right
+    // The logo's right most pixel is at x = 62
+    _display->drawBitmap(0, 1, icon_zuluscsi_mini, 64, 31, WHITE);
+    printWrappedCentered(_bannerText, 63, _display->width() - 63);
+    return;
+  }
   _display->drawBitmap(6,0, icon_zuluscsi, 115,56, WHITE);
   printCenteredText(_bannerText, 56);
 }

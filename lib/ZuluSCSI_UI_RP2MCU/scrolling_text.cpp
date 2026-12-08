@@ -61,7 +61,7 @@ void ScrollingText::SetToDisplay(const char* toDisp)
   Reset();
 }
 
-void ScrollingText::ResetDelay() 
+void ScrollingText::ResetDelay()
 {
   startScrollingAfter = make_timeout_time_ms(SCROLL_START_DELAY_MS);
 }
@@ -86,7 +86,7 @@ bool ScrollingText::CheckAndUpdateScrolling(absolute_time_t now)
 
   // Update the offset prior to calling display.
   scrollText = true;
-  if (reverseScroll) 
+  if (reverseScroll)
   {
     imageNameOffsetPixels-=3;
     if (imageNameOffsetPixels <= 0) 
@@ -124,9 +124,8 @@ void ScrollingText::Display()
   } 
   else
   {
-    auto left = bounds.topLeft.x - imageNameOffsetPixels;
     // Move the cursor.
-    graph->setCursor(left, bounds.topLeft.y);
+    graph->setCursor(bounds.topLeft.x - imageNameOffsetPixels, bounds.topLeft.y);
 
     // Print the text
     graph->print(to_display);

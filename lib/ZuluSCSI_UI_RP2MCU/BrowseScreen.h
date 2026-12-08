@@ -19,65 +19,44 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 **/
 
+// Folder browser: walks the device's image folder and its sub folders,
+// ".." goes up a level. Controls and layout are in BrowseScreenBase.
+
 #if defined(CONTROL_BOARD)
 
 #ifndef BROWSESCREEN_H
 #define BROWSESCREEN_H
 
-#include "Screen.h"
+#include "BrowseScreenBase.h"
 
-class BrowseScreen : public Screen
+class BrowseScreen : public BrowseScreenBase
 {
 public:
-    BrowseScreen(Adafruit_SSD1306 *display) : Screen(display) {}
+    BrowseScreen(Adafruit_SSD1306 *display) : BrowseScreenBase(display), _totalObjects(0), _stackDepth(0) {}
 
     SCREEN_TYPE screenType() { return SCREEN_BROWSE; }
 
     void init(int index);
-    void draw();
     void sdCardStateChange(bool cardIsPresent);
 
-    void shortRotaryPress();
-    void longRotaryPress();
-    void shortUserPress();
-    void shortEjectPress();
-    void rotaryChange(int direction);
+protected:
+    int totalItems();
+    void loadCurrentItem();
+    void selectCurrentItem();
 
 private:
     const char *_back = "..";
-    
-    int _scsiId;
-    DeviceMap *_deviceMap;
 
-    char _currentObjectDisplayName[MAX_PATH_LEN];
-
-    char _currentObjectName[MAX_PATH_LEN];
-    char _currentObjectPath[MAX_PATH_LEN]; // This is the real path that we are 
-
-    u_int64_t _currentObjectSize;
-    NAV_OBJECT_TYPE _currentObjectType;
-    int _currentObjectIndex; // index into _totalObjects
     int _totalObjects;  // Real file total - doesn't include ".." if not root
 
     int _stackDepth;
     int _returnStack[16];
-    
-    // UI
-    void getCurrentFilenameAndUpdateScrollers();
-    void setFolderAndUpdateScrollers(char *folder, int initialFile);
-    
-    int navigateToNextObject();
-    int navigateToPreviousObject();
-    int selectCurrentObject();
 
-    // Backend
-    bool goBackADirectory();
     void setFolder(char *folder, int initialFile);
-    int totalNavigationObjects();
-    void getCurrentFilename();
+    void rebuildReturnStack();
     bool isCurrentFolderRoot();
     void loadSelectedImage();
-    
+
     // Debug
     void printStack();
 };

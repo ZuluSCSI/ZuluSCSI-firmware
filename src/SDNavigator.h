@@ -32,6 +32,10 @@ protected:
 
     bool startsWith(const char* str, const char* prefix);
 
+    // The names passed to ProcessDirectoryItem() live in buffers WalkDirectory() frees when
+    // it returns, so a result has to be copied out before then, not after the walk
+    static void copyResult(char *dst, size_t size, const char *src);
+
     bool _hasSubDirs;
 };
 
@@ -72,8 +76,9 @@ public:
 protected:	
 	PROCESS_DIR_ITEM_RESULT ProcessDirectoryItem(const char *filename, const char *path, u_int64_t size, NAV_OBJECT_TYPE navObjectType, char *cueFilename);
 
-    const char *_filename;
-    const char *_path;
+    // Caller's buffers, MAX_FILE_PATH long
+    char *_filenameOut;
+    char *_pathOut;
     NAV_OBJECT_TYPE _navObjectType;
 };
 

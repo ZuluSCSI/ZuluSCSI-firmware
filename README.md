@@ -447,9 +447,11 @@ It features an OLED screen, a rotary encoder, and two push buttons.
 This allows you to both control and visualize various aspects of the ZuluSCSI.
 Note: There are no error screens. Error must still be inspected in the log files.
 
+The screenshots show each screen on a 128x64 display, followed by the same screen on a 128x32 display (see `ControlBoardDisplaySize`).
+
 On power up a splash screen will display the current firmware version:
 
-![Splash](https://github.com/user-attachments/assets/64c03fdc-526e-461a-85c0-4f947cb282be)
+![Splash on 128x64](screenshots/control_board/splash-128x64.png) ![Splash on 128x32](screenshots/control_board/splash-128x32.png)
 
 Then, depending on whether the initiator switch is on or off, it will go into either normal mode or initiator mode.
 
@@ -463,11 +465,11 @@ If there is .rom image on the SD, then the image will be copied into ROM, this i
 
 If there is a special create file on the SD, then an image will be created, this is what the progress screen will look like:
 
-![create](https://github.com/user-attachments/assets/d03cc8ca-aa89-4202-8680-a06d40a7b38e)
+![Create image on 128x64](screenshots/control_board/create-image-128x64.png) ![Create image on 128x32](screenshots/control_board/create-image-128x32.png)
 
 If there are images with the .ori extension for Kiosk mode, then they will be copied, this is what the progress screen will look like:
 
-![kiosk](https://github.com/user-attachments/assets/d6c376d6-95dd-4f4b-9774-5c654451dd07)
+![Kiosk on 128x64](screenshots/control_board/kiosk-128x64.png) ![Kiosk on 128x32](screenshots/control_board/kiosk-128x32.png)
 
 All these screen share common elements (from top to bottom)
 - Title showing the operation, for Kiosk mode it shows how many files are to be copied
@@ -493,101 +495,185 @@ Once that is complete, the main screen will be displayed
 Main Screen
 ----------
 
-![Main](https://github.com/user-attachments/assets/6ce8386b-d671-43f4-95f7-f2fe6e81e5d0)
+![SCSI Map on 128x64](screenshots/control_board/scsi-map-128x64.png) ![SCSI Map on 128x32](screenshots/control_board/scsi-map-128x32.png)
 
-(TODO: update image)
+This screen, the SCSI Map, displays an overview of the SCSI devices. The control board UI follows the same layout and navigation as the ZuluControl board.
 
-This screen displays an overview of the SCSI devices.
+Top right will show an SD card icon. (if the card is removed, the icon will have a little cross in it)
 
-Top righr will show an SD card icon. (if the card is removed, the icon will have a little cross in it)
+Only the active devices are listed, in order, so there are no gaps for unused SCSI IDs. The title shows the page, e.g. `SCSI Map (1/2)` when there are more than 8 active devices, which a wide (16 ID) board can have. On a 128x32 display there is no title: in the column under the SD card an arrow points right when there are devices after the first 8, and left once the selection has moved on to them.
+
+![SCSI Map on a wide board on 128x64](screenshots/control_board/scsi-map-wide-128x64.png) ![SCSI Map on a wide board on 128x32](screenshots/control_board/scsi-map-wide-128x32.png)
+
+An inverted `D` under the SD card (beside it on a 128x64 display) shows debug logging is on.
 
 Each item displays:
 - The SCSI ID
-- An empty circle represents nothing is loaded, a solid circle represents a loaded image
-- If an image is loaded, the type is displayed as an icon. e.g. ID 0 is a CD, IDs 1-3 and 5 are Hard Drives, and ID 6 is a Magneto-optical Disk in the picture above
-- If the image is stored in the ZuluSCSI's ROM, then chip icon is displayed (ID 6 in the picture above)
+- The device type as an icon, with the eject symbol next to it when the media is ejected (on a 128x32 display the eject symbol takes the place of the icon)
+- If the image is stored in the ZuluSCSI's ROM, then chip icon is displayed, an `R` is displayed for a raw device
 
-Turning the `rotary wheel` will select a loaded image (a little arrow will be visible next to the image, in the above picture it's on ID 0)
+Turning the `rotary wheel` will select a device (a little arrow will be visible next to it)
 
-If a device is not browsable and the `eject` button is pressed trying to browse it, the following pop up will be displayed:
+Clicking `user` goes straight to the browser for the selected device. If a device is not browsable, the following pop up will be displayed:
 
-![WarningBrowseNotSupported](https://github.com/user-attachments/assets/14f0b488-361d-4831-b198-d0b588976bd0)
+![Browsing not supported on 128x64](screenshots/control_board/browse-not-supported-128x64.png) ![Browsing not supported on 128x32](screenshots/control_board/browse-not-supported-128x32.png)
+
+Clicking `eject` asks before ejecting a removable device: an `Eject?` menu with `Eject` and `Cancel`, or when the media is already ejected an `Insert?` menu with `Insert` and `Cancel`. Pressing `eject` a second time ejects, or inserts. A long click on `eject` ejects without asking.
+
+![Eject? on 128x64](screenshots/control_board/eject-menu-128x64.png) ![Eject? on 128x32](screenshots/control_board/eject-menu-128x32.png)
+
+![Insert? on 128x64](screenshots/control_board/insert-menu-128x64.png) ![Insert? on 128x32](screenshots/control_board/insert-menu-128x32.png)
+
+At startup the control board shows the Device screen for the first removable device (CD-ROM, MO, floppy, Zip, removable or tape), or the SCSI Map when there are none. When the SD card is removed or inserted, a message is displayed and then it goes back to that screen.
+
+Menus
+-----
+Menus open on top of the screen: turning the `rotary dial` moves the arrow, clicking the `rotary button` selects the item, and `user` closes the menu. `eject` also closes a menu, except the `Eject?` and `Insert?` menus where it selects `Eject` or `Insert`.
+
+![Menu on 128x64](screenshots/control_board/menu-128x64.png) ![Menu on 128x32](screenshots/control_board/menu-128x32.png)
+
+When a menu has more items than fit, its box has no line along the bottom, and its title scrolls off the top with the items, taking the line along the top with it to make room for another item. Once the last items are reached the line along the bottom comes back, with the last three items on a 128x32 display. The title comes back when the first item is selected. An up arrow on the right of the top line shows there is more above, and a down arrow on the right of the bottom line shows there are more items below. The settings screen scrolls the same way.
+
+![Menu scrolled down on 128x64](screenshots/control_board/menu-scrolled-128x64.png) ![Menu scrolled down on 128x32](screenshots/control_board/menu-scrolled-128x32.png)
+
+![Menu at its last items on 128x64](screenshots/control_board/menu-end-128x64.png) ![Menu at its last items on 128x32](screenshots/control_board/menu-end-128x32.png)
+
+A long click on the `rotary button` re-initializes the display on any screen, in case it gets garbled.
 
 
-Info Screen
+Device Screen
 -----------
 Clicking the `rotary button` will display info about the selected device:
 
-![Info](https://github.com/user-attachments/assets/4d8be5b4-379b-4d89-b3a5-928d1a66fbd3)
+![Device screen on 128x64](screenshots/control_board/device-128x64.png) ![Device screen on 128x32](screenshots/control_board/device-128x32.png)
 
 The following is on the screen:
-- The type of the image is displayed as an icon, and the SCSI ID is in the top right.
-- The file name (it scrolls if it's too long for the display)
-- the folder name (it scrolls if it's too long for the display)
-- Whether it can be browsed
-- The filesize of the image
+- On a 128x64 display, the title `Device n - type` with the SCSI ID and a short device type (`HDD`, `CD`, `FDD`, `MO`, `ZIP`, `REM`, `TAPE`, `WiFi`, `AmigaWiFi` or `AUDIO`), and the ROM drive and raw icons
+- The file name in double size text, and again in normal size text on the next line, which has room for more of it. Both lines start at the same character. If the name is too long for the double size line, both lines move along together a character at a time and the name comes round in a loop, with a gap between its end and its start. On a 128x32 display the double size line has the device's SCSI ID and icon in the gap.
+- `[Ejected]` when the media is ejected, `BinCue` for a bin/cue image
+- An inverted `DBG` at the start of the normal size line of the name when debug logging is on
+- An action bar along the bottom: `Browse`, `Ejt` to eject (or `Ins` to insert when ejected), `Info`, `Map`, and last a menu icon (three lines) that opens the menu, the same as `user`. Only the actions the device supports are shown.
 
-Pressing the `User` button will return to the Main Screen
+A long name coming round in its loop:
 
-Browser Type Screen
--------------------
+![Image name looping round on 128x64](screenshots/control_board/device-name-loop-128x64.png) ![Image name looping round on 128x32](screenshots/control_board/device-name-loop-128x32.png)
+
+With the media ejected:
+
+![Ejected on 128x64](screenshots/control_board/device-ejected-128x64.png) ![Ejected on 128x32](screenshots/control_board/device-ejected-128x32.png)
+
+Turning the `rotary dial` moves the selection (shown inverted) along the action bar and clicking the `rotary button` does the action. `Map` returns to the SCSI Map and `Info` opens the info pages. A name that is too long also moves one character for each click of the dial, in the direction it is turned, and doesn't move on its own again until a second after the dial stops.
+
+Clicking `user` opens the menu: `Browse`, `Map`, `Info`, `Close`, `Screensaver` (starts the screen saver now) and `Settings`.
+
+Clicking `eject` asks before ejecting, or inserting when the media is ejected, the same as on the SCSI Map.
+
+`Info` on the action bar or in the menu shows pages with the folder of the image, its size and the device type, the inquiry data (vendor, product, revision, serial and quirks), the geometry and image style, and for bin/cue images the cue file, number of tracks and sizes. Turning the `rotary dial` moves between these pages, any button returns to the Device screen. The first page has `Page 1/n` along the bottom between a left and a right arrow, with the SCSI ID and device icon on the right. The other pages show `p/n` on the right of the third line (the fourth below the title on a 128x64 display), between an up and a down arrow.
+
+![Info page 1 on 128x64](screenshots/control_board/info-page-1-128x64.png) ![Info page 1 on 128x32](screenshots/control_board/info-page-1-128x32.png)
+
+![Info page 2 on 128x64](screenshots/control_board/info-page-2-128x64.png) ![Info page 2 on 128x32](screenshots/control_board/info-page-2-128x32.png)
+
+![Info page 3 on 128x64](screenshots/control_board/info-page-3-128x64.png) ![Info page 3 on 128x32](screenshots/control_board/info-page-3-128x32.png)
+
+![Info page 4, bin/cue on 128x64](screenshots/control_board/info-page-4-128x64.png) ![Info page 4, bin/cue on 128x32](screenshots/control_board/info-page-4-128x32.png)
+
+Browse Type
+-----------
 Depending on the way images are set up for browsing, some styles can have different browse modes.
 If images are set up in config, either as:
 - An ImgDir path is specified
 - Use the standard folder naming of Device Type / SCSI ID. e.g.  CD0 for cd images for SCSI ID 0
 
-Then the browsing type can be selected. To do this, long-press the `eject` button
+Then the browsing type can be selected from `Browse Type` in the browse menu (click `user` in a browser). It is only offered when the device has folders or categories.
 
-Other image browsing modes, i.e. `IMGx` and naming file with the Device Type / SCSI ID prefix e.g. CD0 cannot access the browser type screen or use categories
+![Browse Type on 128x64](screenshots/control_board/browse-type-128x64.png) ![Browse Type on 128x32](screenshots/control_board/browse-type-128x32.png)
 
-![BrowserType](https://github.com/user-attachments/assets/c6b3a59b-1f2b-42bd-8a88-9944fe68d10e)
+Other image browsing modes, i.e. `IMGx` and naming file with the Device Type / SCSI ID prefix e.g. CD0 cannot use browse types or categories
 
-The first option is for the Folder-based Browser, which displays files and folders just like the structure on the SD card
+`Folders` is the Folder-based Browser, which displays files and folders just like the structure on the SD card
 
-The second option is for the Flat Browser, which flattens all files into a single list, removing the need to go into and out of folders (folder names are still displayed)
+`Flat` is the Flat Browser, which flattens all files into a single list, removing the need to go into and out of folders
 
-The remaining options are also Flat browser-based, but perform filtering based on the category (see category section)
+The remaining options are also Flat browser-based, but perform filtering based on the category (see category section). The number of images is shown after each option.
 
-Clicking either the `eject` or `rotary button` will go to the browser screen
-
-Clicking `user` will return to the main menu
-
-NOTE: The selected browse type is remembered for each SCSI ID. So, going to the browsing screen directly from the main menu will use the last selected browser type
+NOTE: The selected browse type is remembered for each SCSI ID. So, going to the browsing screen directly from the SCSI Map will use the last selected browser type
 
 Folder-based Browser
 --------------------
-![Browser](https://github.com/user-attachments/assets/ccb18e68-2d56-43b0-b8bf-5856cebf2f13)
+![Folder browser on 128x64](screenshots/control_board/folder-browser-128x64.png) ![Folder browser on 128x32](screenshots/control_board/folder-browser-128x32.png)
 
 The following is on the screen:
 - The type of the image is displayed as an icon, and the SCSI ID is in the top right.
+- The scroll step after the title when it is more than 1, e.g. `Browse x10`
 - The file/folder name (it scrolls if it's too long for the display)
 - the folder name (it scrolls if it's too long for the display)
-- The filesize of the image
-- The type (File or Folder) and which item number and total it is in this folder
+- The filesize of the image, or `Dir` for a folder
+- Which item number and total it is in this folder
 
-Turning the `rotary dial` with select files and folders, the last item in the list for nested folders is a folder called ".." which, if selected, goes back a folder
+Turning the `rotary dial` will select files and folders, the last item in the list for nested folders is a folder called ".." which, if selected, goes back a folder.
+Where the list wraps around there is a `Back to Device Screen` entry, which also shows how many there are, and along the bottom the number of the last one after a left arrow and the number of the first, 1, before a right arrow. With a scroll step of 10 or 50, the dial stops on that entry rather than skipping past it, and from that entry turning left always goes to the last one and turning right to the first. Opening the browser never starts on this entry, it starts on the first image instead.
 
-Clicking either the `eject` or `rotary button` on a folder will go to the browser screen
+![Back to Device Screen on 128x64](screenshots/control_board/back-to-device-128x64.png) ![Back to Device Screen on 128x32](screenshots/control_board/back-to-device-128x32.png)
 
-Clicking either the `eject`  on a file will load the image
+Clicking the `rotary button` on a file loads the image and returns to the Device screen, on a folder it goes into the folder, and on `Back to Device Screen` it returns to the Device screen
 
-Clicking `user` or long-pressing the `rotary button` in a nested folder will go back a directory, in the root folder, it will return to the main menu
+Clicking `eject` resets a scroll step of 10 or 50 back to 1, otherwise it returns to the Device screen
+
+Clicking `user` opens the browse menu: `Select` (same as the `rotary button`), `Scroll 1`, `Scroll 10` or `Scroll 50` to set how far each turn of the dial moves, `Close`, `Map`, `Device` (back to the Device screen) and `Browse Type`. Scroll steps larger than the number of images are not offered.
+
+![Browse menu on 128x64](screenshots/control_board/browse-menu-128x64.png) ![Browse menu on 128x32](screenshots/control_board/browse-menu-128x32.png)
 
 During image loading, the following pop up will be displayed:
 
-![Loading Image](https://github.com/user-attachments/assets/d2fd792e-b54c-49b3-a0ed-d327937597e5)
+![Loading image on 128x64](screenshots/control_board/loading-image-128x64.png) ![Loading image on 128x32](screenshots/control_board/loading-image-128x32.png)
 
 Flat Browser
 ------------
-The flat browser is very similar to the Folder Browser, but without:
-- any of the folders displayed as selectable items
-- the .. folder
+The flat browser lists the images without any folders to go into, and so without the .. folder.
 
-Turning the `rotary dial` with select files
+![Flat browser on 128x64](screenshots/control_board/flat-browser-128x64.png) ![Flat browser on 128x32](screenshots/control_board/flat-browser-128x32.png)
 
-Clicking  `eject` will load the image
+The following is on the screen:
+- The title, with the scroll step after it when it is more than 1, e.g. `Browse x10` (128x64 displays)
+- The image name, laid out like the Device screen: in double size text, and again in normal size text on the next line starting at the same character. If the name is too long for the double size line, both lines move along together and the name comes round in a loop, with a gap between its end and its start.
+- `BinCue` for a bin/cue image (128x64 displays)
+- The filesize of the image on the left of the bottom line, and which item number and total it is on the right. On 128x32 displays the scroll step goes in front of the item number, e.g. `x10 1 of 5`.
 
-Clicking `user` will return to the main menu
+The controls are the same as the Folder-based Browser
+
+Settings
+--------
+A long click on `user` on the SCSI Map, or `Settings` in the Device screen's menu, opens the settings. Turning the `rotary dial` selects a row, clicking the `rotary button` opens a menu of the choices for that row, and `user` or `eject` goes back to where the settings were opened from: the Device screen of that device, or the SCSI Map.
+
+![Settings on 128x64](screenshots/control_board/settings-128x64.png) ![Settings on 128x32](screenshots/control_board/settings-128x32.png)
+
+- `Scroll` - how far each turn of the dial moves in the browsers: 1, 10 or 50
+- `Text scroll` - how many characters at a time a long image name moves on the Device screen and in the flat browser: `Off`, 1 to 5 to loop it round, or `Bounce 1` to `Bounce 5` to move it back and forth, until the next reboot (`ControlBoardTextScrollRate` sets the default). The row says `Text bounce` for the bounce choices
+- `Saver` - the screen saver style, until the next reboot (`ControlBoardScreenSaverStyle` sets the default)
+- `Debug log` and `SD log` - turn debug logging and logging to the SD card on or off
+- `Reboot`, `Mass SD Mode` and `Mass Image Mode` - reboot normally, or into USB mass storage of the SD card or of the images, after confirming
+- `About` - the firmware version
+- `Close` - goes back, the same as `user` or `eject`
+
+Simple display
+--------------
+With `ControlBoardInterface = SimpleDisplay` the control board shows an image name and nothing else, as large as it fits, in place of all the other screens. The name is shown without its extension, and without what is there to sort the images at its start. For a removable device, such as a CD, that is the digits at its start and then anything that isn't a letter or digit, so `002  1992-hits.iso` shows as `1992-hits`. For a hard drive it is anything that isn't a letter or digit, so `- 2fast.img` shows as `2fast`.
+
+When a removable device has an image folder, such as `CD3` or one set with `ImgDir`, the display shows the image picked in that folder:
+- Turning the `rotary dial` steps through the images in the folder and its sub folders.
+- Clicking the `rotary button` loads the image shown. The display is inverted until it has loaded. An image that isn't loaded within 15 seconds is replaced by the loaded image again.
+- `user` goes to the next device with an image folder, when there is more than one.
+
+Pressing an eject button on the ZuluSCSI itself (see `EjectButton`) always flashes the display, inverting it for a moment, whichever image is shown.
+
+The simple display doesn't need the control board's I/O expander. Without one, only the display is used: it shows the loaded image, and the rotary and buttons do nothing.
+
+Otherwise the display shows the image of a SCSI ID, without the device type, SCSI ID, LUN and block size at the start of its name. A device that isn't removable, such as a hard drive, has the SCSI ID and a colon in front, so `HD4_512 my_image.bin` on SCSI ID 4 shows as `4:my_image`. A removable device doesn't, so a CD image `CD30_2048_004_1992_hits.iso` shows as `1992_hits`. Turning the `rotary dial` steps through the SCSI IDs, and pressing an eject button on the ZuluSCSI shows the next SCSI ID that is used, going round from the last to the first.
+
+The text size changes with the name. A name that fits in size 4 text, the height of a 128x32 display, is shown that size: one row of 5 characters on a 128x32 display, two rows on a 128x64. A longer name is shown in size 2 text, in the middle of the display, wrapped onto as many rows as fit: 2 on a 128x32 display, 4 on a 128x64. Size 2 is the smallest, a name too long for its rows scrolls. `ControlBoardDisplaySize` sets the display height.
+
+A name too long for a row wraps onto the next at a space, or mid word when that doesn't fit. A name too long for all the rows runs on from row to row instead, and moves along as `ControlBoardTextScrollRate` says: looping round, bouncing back and forth, or with 0 staying still with its end cut off.
 
 Categories
 ----------
@@ -622,7 +708,7 @@ The letters in the {} brackets represent which categories each file belongs to. 
     Drums 1 {d}.iso - is in the drums category
     Various Samples {dsvg}.iso - is in all 4 categories
 
-So if you go to the Browser Type screen and select 'cat: drums', then the following 3 files would be browsable:
+So if you open the Browse Type menu and select 'Drums', then the following 3 files would be browsable:
 
     Drums 1 {d}.iso
     Drums 2 {d}.iso
@@ -630,30 +716,42 @@ So if you go to the Browser Type screen and select 'cat: drums', then the follow
 
 Controls Summary
 --------------
-Main Screen:
+Any screen:
+- long click on the `rotary button` - re-initializes the display
+
+SCSI Map:
 - turning the `rotary dial` will select a SCSI device
-- click on `eject` - this loads the browser screen
-- click on the `rotary button` - this goes to the info screen
-- long click on `User` - this will display the splash screen (same as on boot)
-- long click on `eject` - this loads the browser type screen
+- click on the `rotary button` - this goes to the device screen
+- click on `user` - this loads the browser screen
+- click on `eject` - asks to eject, click `eject` again to eject (or to insert when the media is ejected)
+- long click on `eject` - ejects without asking
+- long click on `user` - this opens the settings
 
-Info Screen:
-- click on `user` - returns to main screen
+Device Screen:
+- turning the `rotary dial` will select `Browse`, `Ejt` or `Ins`, `Info` (the info pages), `Map` and the menu icon
+- click on the `rotary button` - does the selected action
+- click on `user` - opens the menu
+- click on `eject` - asks to eject, click `eject` again to eject (or to insert when the media is ejected)
 
-Browse Type Screen:
-- click on `user` - returns to main screen
-- click on `eject` or `rotary button` - go to the selected Browser screen
+Info Pages:
+- turning the `rotary dial` will go to the next page
+- click on any button - returns to the device screen
 
-Browser Screen (Folder Mode):
+Browser Screen (Folder and Flat Mode):
 - turning the `rotary dial` will select a folder or file
-- click on `user` in a nested folder will go back a directory, in the root folder it will return to the main menu
-- click on `eject` or `rotary button` on the folder to navigate into that folder
-- click on `eject` on a file to load the image
+- click on the `rotary button` - loads the image, or navigates into the folder
+- click on `user` - opens the browse menu
+- click on `eject` - resets the scroll step, or returns to the device screen
 
-Browser Screen (Flat  Mode):
-- turning the `rotary dial` will select a file
-- click on `user` - returns to main screen
-- click on `eject` on a file to load the image
+Settings:
+- turning the `rotary dial` will select a setting
+- click on the `rotary button` - opens the choices for the setting
+- click on `user` or `eject` - goes back to the Device screen or SCSI Map it was opened from
+
+Menus:
+- turning the `rotary dial` will select an item
+- click on the `rotary button` - selects the item
+- click on `user` or `eject` - closes the menu (`eject` selects `Eject` in the `Eject?` menu, `Insert` in the `Insert?` menu)
 
 No SD screen:
 - This screen has no controls.
@@ -662,13 +760,15 @@ Initiator Mode
 --------------
 Assuming the initiator switch is on, then the splash screen will display the mode:
 
-![InitiatorSplash](https://github.com/user-attachments/assets/146e65af-9647-4f2d-ab39-c448f4e05191)
+![Initiator splash on 128x64](screenshots/control_board/splash-initiator-128x64.png) ![Initiator splash on 128x32](screenshots/control_board/splash-initiator-128x32.png)
 
 and will the go to the scanning screen:
 
-![scanning](https://github.com/user-attachments/assets/15f79ace-d881-479d-8023-f11c0efac276)
+![Scanning on 128x64](screenshots/control_board/initiator-scanning-128x64.png) ![Scanning on 128x32](screenshots/control_board/initiator-scanning-128x32.png)
 
-A circle with an X through it is the SCSI ID currently being scanned
+A circle with an X through it is the SCSI ID currently being scanned, or an inverted `DBG` when debug logging is on. On a wide (16 ID) board the screen shows IDs 8 to 15 while those are being scanned. A 128x32 display shows the IDs in hex, so IDs 10 to 15 are `A` to `F`.
+
+![Scanning IDs 8 to 15 on a wide board on 128x64](screenshots/control_board/initiator-scanning-wide-128x64.png) ![Scanning IDs 8 to 15 on a wide board on 128x32](screenshots/control_board/initiator-scanning-wide-128x32.png)
 
 Question marks are SCSI IDs which have no been checked yet
 
@@ -676,7 +776,7 @@ The empty circles are SCSI IDs which have been scanned
 
 Once a drive is detected it will automatically go to the cloning screen:
 
-![cloning](https://github.com/user-attachments/assets/b98c6b09-5f04-4126-a87b-37a148bdbbca)
+![Cloning on 128x64](screenshots/control_board/cloning-128x64.png) ![Cloning on 128x32](screenshots/control_board/cloning-128x32.png)
 
 Note: this is similar to the other copy screens with he exception that the file name is not displayed, but the total number of retires and errors (skipped sector) is displayed.
 
@@ -690,24 +790,79 @@ Control Board Config
 --------------------
 - `ControlBoardCache` - Enables caching of images. This will greatly improve performance when there are many images. set this to 1 to enable. Enabling will cause some wear on the SD card as the cache is built every time the card is inserted, and there is a slight delay on load (generally 1-2secs for large file sets). So if browsing is laggy, enable this
 
+- `ControlBoardCacheAlphabetical` - When the cache is built, sort the images alphabetically, ignoring case, by name and then by folder. This is on by default, set it to 0 to keep the order the images are found on the SD card. It applies to the flat browser and the category lists, which use the cache, not to the folder browser
+
 - `ControlBoardReverseRotary` - Some encoders work in the opposite direction, if you experience that, set this to 1
 
-- `ControlBoardFlipDisplay` - Rotates the screen 180 degrees. set this to 1 to flip
+- `ControlBoardFlipDisplay` - Rotates the screen 180 degrees. set this to 1 to flip. When it is set, it overrides the control board's EEPROM
 
 - `ControlBoardDimDisplay` - if set to 1, then the screen will be a bit dimmer
 
-- `ControlBoardScreenSaverTimeSec` - Sets the seconds before the screen savers starts. 0 means screen saver is disabled
+- `ControlBoardDisplaySize` - Size of the SSD1306 OLED display, either `128x64` (default) or `128x32`. The 128x32 size uses compact versions of all the screens. `128x32on64` shows the compact 128x32 screens in the middle of a 128x64 display. The size is read when the control board starts, so a change needs a reboot. When it is set, it overrides the size in the control board's EEPROM
+
+  ![128x32on64](screenshots/control_board/display-128x32on64.png)
+
+- `ControlBoardEEPROMProgramming` - Set to 1 to program control board EEPROMs instead of being a SCSI device, see [Control board EEPROM](#control-board-eeprom)
+
+- `ControlBoardTextScrollRate` - How many characters at a time a long image name moves on the control board's Device screen, flat browser and simple display, from 1 to 10, default 3. The name comes round in a loop with its start following its end. 0 doesn't move it, and -1 to -10 bounce it back and forth instead, from its start to its end and back, with no loop. It can also be changed from the settings screen until the next reboot
+
+- `ControlBoardInterface` - `Default` for all the control board screens, or `SimpleDisplay` for only an image name, as large as it fits, see [Simple display](#simple-display)
+
+- `ControlBoardScreenSaverTimeSec` - Sets the seconds before the screen savers starts. 0 means screen saver is disabled. Default 300, or 0 with `ControlBoardInterface = SimpleDisplay`
 
 - `ControlBoardScreenSaverStyle` - There are several screen savers, each ones uses more resources, so if you see a performance drop try a lower numbered one:
 
 - 0 - Random selection (each time the screen saver starts, a random one will be selected)
-- 1 - Blank screen
+- 1 - Blank screen. This is the default
 - 2 - DVD Style Random ZuluSCSI logo
 - 3 - DVD Style Bouncing ZuluSCSI logo
 - 4 - Horizontal Scrolling Icons
 - 5 - Vertical Raining Icons
 - 6 - Light speed
+- 7 - Image, the name of the image loaded on the device being shown bounces around, moving along as it goes. On the SCSI Map the ZuluSCSI logo bounces instead
 
+![Image screen saver on 128x64](screenshots/control_board/screensaver-image-128x64.png) ![Image screen saver on 128x32](screenshots/control_board/screensaver-image-128x32.png)
+
+
+Control Board EEPROM
+--------------------
+A control board can have an AT24C01D EEPROM at I2C address 0x50 that describes it. At boot, when the EEPROM starts with the magic byte 0xCB, the ZuluSCSI uses it for:
+
+- the display's I2C address, and its size, 128x64 or 128x32. The display then starts at the right size even without an SD card
+- whether the display is flipped
+- the I/O expander's I2C address
+- which of the expander's inputs are used: the rotary encoder, the rotary button, the eject button and the user button. An input that isn't enabled is never seen as pressed or turned
+
+Anything the EEPROM doesn't have, or that the screens can't use, keeps the default: an SSD1306 at 0x3C, 128x64, not flipped, and the expander at 0x3F with all the inputs used. `ControlBoardDisplaySize` and `ControlBoardFlipDisplay` in `zuluscsi.ini` always override the EEPROM.
+
+To program EEPROMs, put a file whose name starts with `ZuluControlBoardEEPROM` and ends in `.ini` in the root folder of the SD card, such as `ZuluControlBoardEEPROM-128x32.ini`, and set `ControlBoardEEPROMProgramming = 1` in `zuluscsi.ini`. The first such file found is used. Its settings are turned into 64 bytes, with 16 bit values little endian:
+
+| Bytes | Section | Key | Size |
+|---|---|---|---|
+| 0 | `[ZuluControlBoard]` | `MagicByte` (0xCB if it isn't set) | 8 bit |
+| 1 | `[ZuluControlBoard]` | `Version` | 8 bit |
+| 2 | `[Display]` | `Communication`, 1 = I2C | 8 bit |
+| 3 | `[Display]` | `Address` | 8 bit |
+| 4 | `[Display]` | `Type`, 1 = SSD1306 | 8 bit |
+| 5 | `[Display]` | `Settings`, bit 0 = flip display | 8 bit |
+| 6-7 | `[Display]` | `Width` | 16 bit |
+| 8-9 | `[Display]` | `Height` | 16 bit |
+| 10 | `[Display]` | `Colors` | 8 bit |
+| 11 | `[Display]` | `Bit_Depth` | 8 bit |
+| 12-13 | `[Display]` | `Brightness` | 16 bit |
+| 14-31 | | reserved, 0 | |
+| 32 | `[Control]` | `Communication`, 1 = I2C | 8 bit |
+| 33 | `[Control]` | `Address` | 8 bit |
+| 34 | `[Control]` | `Mapping`, 1 = standard | 8 bit |
+| 35-36 | `[Control]` | `Enabled`, bit 0 rotary, 1 rotary button, 2 eject button, 3 user button | 16 bit |
+| 37 | `[Control]` | `Rotary_Ticks` | signed 8 bit |
+| 38-63 | | reserved, 0 | |
+
+Values are decimal, or hex with a `0x` prefix. A key that isn't in the file is 0, and a value that isn't a number or doesn't fit stops the programming, the log says which.
+
+With a good file, the ZuluSCSI boots into programming mode instead of starting SCSI, and stays in it until `ControlBoardEEPROMProgramming` is set back to 0. USB mass storage mode still comes first when the ZuluSCSI boots into it, so the files on the SD card can be changed over USB. When it exits, `zuluscsi.ini` and the `ZuluControlBoardEEPROM*.ini` file are read again: programming starts with the new file, or SCSI starts if `ControlBoardEEPROMProgramming` is now 0. Turning programming on over USB while SCSI is running takes effect at the next boot. Programming mode reads the EEPROM every half second. When the EEPROM doesn't match the file, the file's 64 bytes are written to it and read back to check them, and the log says whether that worked. Control boards can be connected one after another, each is programmed once. One that fails isn't written again until it has been disconnected.
+
+Once a board's EEPROM matches the file, its display shows the ZuluSCSI logo, using the display settings in the file, with `EEPROM OK` next to it, so the board can be tested. Pressing or releasing a button shows it there, such as `Eject pressed`, and turning the rotary encoder shows how many detents it has turned, such as `Rotary +3`. Every change on the I/O expander's inputs is also logged, such as `Control board inputs 0xDF: rotary button pressed`. A board in normal use reads the new settings the next time the ZuluSCSI boots with it.
 
 ZuluControl-firmware
 ----------------------

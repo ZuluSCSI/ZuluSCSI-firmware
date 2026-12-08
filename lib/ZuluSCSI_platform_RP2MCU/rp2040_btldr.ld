@@ -76,6 +76,11 @@ SECTIONS
         cyw43_pinMode = 0;
         init_cyw43_wifi = bootloader_main;
         platform_poll = 0;
+        /* The discarded control board UI ejects, inserts and reads media through these,
+         * they would keep most of the disk code in the bootloader */
+        _Z17controlEjectMediah = 0;
+        _Z18controlInsertMediah = 0;
+        _Z21controlGetMediaStatushPcjPb = 0;
 
         __logical_binary_start = .;
         KEEP (*(.btldr_vectors))

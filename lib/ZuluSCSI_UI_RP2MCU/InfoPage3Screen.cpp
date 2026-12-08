@@ -22,78 +22,99 @@
 #if defined(CONTROL_BOARD)
 
 #include "InfoPage3Screen.h"
+#include "DeviceScreen.h"
 #include "ZuluSCSI_log.h"
 
 void InfoPage3Screen::init(int index)
 {
-  Screen::init(index);
+  InfoPageScreen::init(index);
+}
 
-  _scsiId = index;
+
+// How images are chosen for the device, shown on the Info screen before it became a single page
+static const char *browseMethodName(BROWSE_METHOD method)
+{
+  switch (method)
+  {
+    case BROWSE_METHOD_IMDDIR:
+      return "ImgDir";
+    case BROWSE_METHOD_IMGX:
+      return "ImgX";
+    case BROWSE_METHOD_USE_PREFIX:
+      return "Prefix";
+    case BROWSE_METHOD_NOT_BROWSABLE:
+    default:
+      return "Fixed";
+  }
 }
 
 void InfoPage3Screen::draw()
-{ 
-  _display->setCursor(0,0);             
-  DeviceMap &map = g_devices[_scsiId];       
-  _display->print(F("Info (3/3)"));
-  
-  _iconX = _display->width();
-
-  _display->setTextSize(2);
-  printNumberFromTheRight(_scsiId, 6, 0);
-  _display->setTextSize(1);
-
-  const uint8_t *deviceIcon = getIconForType(map.DeviceType, true);
-  drawIconFromRight(deviceIcon, 6, 0);
-
-  if (map.IsRaw)
+{
+  if (isCompact())
   {
-    drawIconFromRight(icon_raw, 0, 0);
-  }
-  if (map.IsRom)
-  {
-    drawIconFromRight(icon_rom, 0, 0);
+    drawCompact();
+    return;
   }
 
-  _display->drawLine(0,10,_iconX+11,10, 1);
+  DeviceMap &map = g_devices[_scsiId];
+  drawPageHeader();
 
-
-  _display->setCursor(0,16);             
+  _display->setCursor(0,16);
   _display->print(F("LBA:"));
-  _display->setCursor(52,16);       
-  _display->print(map.LBA);    
+  _display->setCursor(52,16);
+  _display->print(map.LBA);
 
-  _display->setCursor(0,26);             
+  _display->setCursor(0,26);
   _display->print(F("Bt/Sec:"));
-  _display->setCursor(52,26);       
-  _display->print(map.BytesPerSector);    
+  _display->setCursor(52,26);
+  _display->print(map.BytesPerSector);
 
-  _display->setCursor(0,36);             
+  _display->setCursor(0,36);
   _display->print(F("Sc/Trk:"));
-  _display->setCursor(52,36);       
-  _display->print(map.SectorsPerTrack);    
+  _display->setCursor(52,36);
+  _display->print(map.SectorsPerTrack);
 
-  _display->setCursor(0,46);             
+  _display->setCursor(0,46);
   _display->print(F("Hd/Cyl:"));
-  _display->setCursor(52,46);       
-  _display->print(map.HeadsPerCylinder);    
+  _display->setCursor(52,46);
+  _display->print(map.HeadsPerCylinder);
+
+  _display->setCursor(0,56);
+  _display->print(F("Style:"));
+  _display->setCursor(52,56);
+  _display->print(browseMethodName(map.BrowseMethod));
+
+  drawPageNumber();
 }
 
-void InfoPage3Screen::shortUserPress()
+void InfoPage3Screen::drawCompact()
 {
-  changeScreen(SCREEN_MAIN, SCREEN_ID_NO_PREVIOUS);
-}
+  DeviceMap &map = g_devices[_scsiId];
 
-void InfoPage3Screen::rotaryChange(int direction)
-{
-  if (direction == -1)
-  {
-    changeScreen(SCREEN_INFO_PAGE2, _scsiId);
-  }
-  else if (direction == 1)
-  {
-    changeScreen(SCREEN_INFO, _scsiId);
-  }
+  _display->setCursor(0, 0);
+  _display->print(F("LBA:"));
+  _display->setCursor(COMPACT_VALUE_X, 0);
+  _display->print(map.LBA);
+
+  _display->setCursor(0, 8);
+  _display->print(F("Bt/Sec:"));
+  _display->setCursor(COMPACT_VALUE_X, 8);
+  _display->print(map.BytesPerSector);
+
+  // Sectors per track and heads per cylinder share a row to leave room for the style
+  _display->setCursor(0, 16);
+  _display->print(F("Sc/Hd:"));
+  _display->setCursor(COMPACT_VALUE_X, 16);
+  _display->print(map.SectorsPerTrack);
+  _display->print("/");
+  _display->print(map.HeadsPerCylinder);
+
+  _display->setCursor(0, 24);
+  _display->print(F("Style:"));
+  _display->setCursor(COMPACT_VALUE_X, 24);
+  _display->print(browseMethodName(map.BrowseMethod));
+
+  drawPageNumber();
 }
 
 #endif

@@ -34,6 +34,9 @@ extern "C" void setFolder(int target_idx, const char *path) {}
 extern "C" void binCueInUse(int target_idx, const char *foldername) {}
 extern "C" void initUIDisplay() {}
 extern "C" void initUIPostSDInit(bool cardPresent) {}
+extern "C" bool controlBoardEEPROMInit() { return false; }
+extern "C" void controlBoardEEPROMPoll() {}
+extern "C" void controlBoardEjectButtonPressed() {}
 
 void UIInitiatorScanning(uint8_t deviceId, uint8_t initiatorId) {}
 void UIInitiatorReadCapOk(uint8_t deviceId, S2S_CFG_TYPE deviceType, uint64_t sectorCount, uint32_t sectorSize) {}

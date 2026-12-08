@@ -48,6 +48,16 @@ void NoControlsErrorScreen::draw()
   {
     _display->drawBitmap(115, 0, icon_nosd, 12,12, WHITE);
   }
+  if (isCompact())
+  {
+    // Two rows under the title, the version was on the splash screen just before
+    _display->setCursor(0,13);
+    _display->print(F("No I2C GPIO expander"));
+    _display->setCursor(0,23);
+    _display->print(F("for nav. controls"));
+    return;
+  }
+
   _display->setCursor(0,16);
   _display->print(F("Failed to Init I2C"));
   _display->setCursor(0,28);

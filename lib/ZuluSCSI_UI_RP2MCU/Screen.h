@@ -32,6 +32,17 @@
 #define SCREEN_ID_OTHER 255
 #define SCREEN_ID_NO_PREVIOUS -1
 
+// Compact layouts, used when the display is 128x32
+#define COMPACT_ROW_HEIGHT 8   // Four rows of text, at y = 0, 8, 16 and 24
+#define COMPACT_COLUMN_X 112   // Right hand column holding the SCSI ID and device icon
+#define SMALL_ICON_WIDTH 6     // getSmallIconForType()'s icons, for a row of text
+#define SMALL_ICON_HEIGHT 7
+#define COMPACT_VALUE_X 48     // Values following the labels of the compact info pages
+
+// Small triangles showing a list continues above or below, or on the left or right turned on their side
+#define TRIANGLE_WIDTH 7
+#define TRIANGLE_HEIGHT 4
+
 class Screen
 {
 protected:
@@ -81,6 +92,7 @@ protected:
 	char _sizeBuffer[8];
 
 	const uint8_t *getIconForType(S2S_CFG_TYPE deviceType, bool loaded);
+	const uint8_t *getSmallIconForType(S2S_CFG_TYPE deviceType);
 	void setScrollerText(int index, const char *text);
 
 	void initScrollers(int total);
@@ -95,6 +107,33 @@ protected:
 	void printCenteredText(const char *text, int y);
 
 	void printNumberFromTheRight(int number, int extraSpace, int y);
+
+	// True when the display is 128x32, screens then draw their compact layout
+	bool isCompact();
+
+	// Compact layouts: SCSI ID with the device icon below it, in the column right of COMPACT_COLUMN_X.
+	// Clears the column first, as scrolling text runs underneath it. icon can be NULL.
+	void drawCompactIdColumn(int scsiId, const uint8_t *icon);
+
+	// Word wrap text at spaces and dashes to fit width, center each line horizontally from x,
+	// and center the block of lines vertically on the display
+	void printWrappedCentered(const char *text, int x, int width);
+
+	// Prints text so it ends at rightEdge
+	void printRightAligned(const char *text, int rightEdge, int y);
+
+	// Text width in pixels at the current text size
+	int textWidth(const char *text);
+
+	// Filled triangle TRIANGLE_WIDTH wide, pointing down or up
+	void drawTriangle(int x, int y, bool down);
+
+	// Filled triangle TRIANGLE_HEIGHT wide and TRIANGLE_WIDTH high, the height of a row of text, pointing right or left
+	void drawSideTriangle(int x, int y, bool right);
+
+	// 128x64 header: title, then from the right the large SCSI ID, the device icon,
+	// the optional ROM and raw icons, and a rule under the title ending before them
+	void drawDeviceHeader(const char *title, int scsiId, bool showRomRaw);
 
 	FsFile createFile();
 	void saveScreenShot();
@@ -142,6 +181,58 @@ private:
 
 	const uint8_t  icon_select[8] = {
 		0x00, 0x40, 0x70, 0x7E, 0x7E, 0x70, 0x40, 0x00
+	};
+
+	// 5x7 markers for the compact main screen
+	const uint8_t  icon_raw_small[7] = {
+		0xf0, 0x88, 0x88, 0xf0, 0xa0, 0x90, 0x88
+	};
+
+	const uint8_t  icon_rom_small[7] = {
+		0x50, 0xf8, 0x88, 0x88, 0x88, 0xf8, 0x50
+	};
+
+	// In place of the device icon on the SCSI map when the media is ejected
+	const uint8_t  icon_eject[24] = {
+		0x00, 0x00, 0x06, 0x00, 0x0f, 0x00, 0x1f, 0x80, 0x3f, 0xc0, 0x7f, 0xe0, 0xff, 0xf0, 0x00, 0x00,
+		0xff, 0xf0, 0xff, 0xf0, 0x00, 0x00, 0x00, 0x00
+	};
+
+	// SMALL_ICON_WIDTH x SMALL_ICON_HEIGHT device icons, the size of a character, for a row of text
+	const uint8_t  icon_cd_small[7] = {
+		0x00, 0x78, 0x84, 0xb4, 0xb4, 0x84, 0x78
+	};
+
+	const uint8_t  icon_fixed_small[7] = {
+		0x00, 0x00, 0xfc, 0x84, 0x94, 0xfc, 0x00
+	};
+
+	const uint8_t  icon_floppy_small[7] = {
+		0xf8, 0xb4, 0x84, 0xfc, 0x84, 0x84, 0xfc
+	};
+
+	const uint8_t  icon_zip_small[7] = {
+		0xf8, 0xb4, 0x84, 0xfc, 0x84, 0xb4, 0xfc
+	};
+
+	const uint8_t  icon_removable_small[7] = {
+		0xf8, 0x84, 0x84, 0xfc, 0x84, 0x84, 0xfc
+	};
+
+	const uint8_t  icon_mo_small[7] = {
+		0xfc, 0x84, 0xb4, 0xb4, 0x84, 0xfc, 0x00
+	};
+
+	const uint8_t  icon_tape_small[7] = {
+		0x00, 0x00, 0x48, 0xb4, 0x48, 0x78, 0x00
+	};
+
+	const uint8_t  icon_network_small[7] = {
+		0xfc, 0x30, 0x30, 0xfc, 0x84, 0x94, 0xfc
+	};
+
+	const uint8_t  icon_question_small[7] = {
+		0x78, 0x84, 0x08, 0x10, 0x20, 0x00, 0x20
 	};
 
 	const uint8_t  icon_raw[24] = {

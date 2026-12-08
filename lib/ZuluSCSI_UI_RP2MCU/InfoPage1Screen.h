@@ -19,37 +19,28 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 **/
 
+// First details page: the folder the loaded image is in, the image size and the device type
+
 #if defined(CONTROL_BOARD)
 
-#ifndef SCREENLIST_H
-#define SCREENLIST_H
+#ifndef INFOPAGE1SCREEN_H
+#define INFOPAGE1SCREEN_H
 
-#include "control.h"
-#include "Screen.h"
+#include "InfoPageScreen.h"
 
-#define MAX_LINES 5
-
-class ScreenList : public Screen
+class InfoPage1Screen : public InfoPageScreen
 {
- 
 public:
-    ScreenList(Adafruit_SSD1306 *display) : Screen(display) {}
-    
-protected:
-	void virtual rotaryChange(int direction);
-	
-	void virtual init(int index);
-	void virtual draw();
+    InfoPage1Screen(Adafruit_SSD1306 *display) : InfoPageScreen(display) {}
 
-	void virtual drawItem(int x, int y, int index);
+    SCREEN_TYPE screenType() { return SCREEN_INFO_PAGE1; }
 
-	int _selectedItem;
-	int _totalItems;
+    void init(int index);
+    void draw();
 
 private:
-	int _cursorPos;
-    int _screenOffset;
-	
+    void printSize();
+    void drawCompact();
 };
 
 #endif

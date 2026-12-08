@@ -2137,6 +2137,43 @@ static void init_eject_button()
 }
 
 extern uint32_t g_i2c_bus_speed;
+// Set by zuluscsi_setup_sd_card() when ControlBoardEEPROMProgramming = 1 with a good
+// ZULUCONTROLBOARDEEPROM*.ini file. SCSI isn't started, and zuluscsi_setup() runs
+// control_board_programming_loop() after USB MSC mode.
+static bool g_control_board_programming = false;
+
+// SCSI has been started, programming can't replace it until the next boot
+static bool g_scsi_started = false;
+
+// The ZuluSCSI only programs control boards. SCSI isn't started, so the bus is never serviced.
+// Doesn't return, setting ControlBoardEEPROMProgramming = 0 and rebooting goes back to normal.
+static void control_board_programming_loop()
+{
+  init_logfile();
+  logmsg("Control board programming mode, SCSI is off until ControlBoardEEPROMProgramming = 0. "
+         "Connect the control boards one at a time.");
+  while (true)
+  {
+    platform_reset_watchdog();
+    platform_poll();
+    controlBoardEEPROMPoll();
+    save_logfile();
+
+    if (g_rebooting)
+    {
+      save_logfile(true);
+      g_logfile.close();
+      SD.card()->syncDevice();
+      platform_reset_mcu(1000);
+      while (true)
+      {
+        platform_poll();
+        platform_reset_watchdog();
+      }
+    }
+  }
+}
+
 // Place all the setup code that requires the SD card to be initialized here
 // Which is pretty much everything after platform_init and and platform_late_init
 static void zuluscsi_setup_sd_card(bool wait_for_card = true)
@@ -2167,6 +2204,7 @@ static void zuluscsi_setup_sd_card(bool wait_for_card = true)
 
     if (romDriveCheckPresent())
     {
+      g_scsi_started = true;
       reinitSCSI(false); // no card was present, so there is nothing to ingest
       if (g_romdrive_active)
       {
@@ -2234,6 +2272,24 @@ static void zuluscsi_setup_sd_card(bool wait_for_card = true)
     ini_gets("SCSI", "System", "", presetName, sizeof(presetName), CONFIGFILE);
     scsi_system_settings_t *cfg = g_scsi_settings.initSystem(presetName, true);
 
+    // Read again when USB MSC mode exits, so changes made over USB take effect
+    if (g_scsi_started)
+    {
+      if (cfg->controlBoardEEPROMProgramming)
+      {
+        logmsg("ControlBoardEEPROMProgramming takes effect when the ZuluSCSI reboots, SCSI has already started");
+      }
+      g_control_board_programming = false;
+    }
+    else
+    {
+      g_control_board_programming = controlBoardEEPROMInit();
+    }
+    if (g_control_board_programming)
+    {
+      return; // zuluscsi_setup() runs the programming loop after USB MSC mode
+    }
+
     initUIPostSDInit(true);
 
     #ifdef RECLOCKING_SUPPORTED
@@ -2282,6 +2338,7 @@ static void zuluscsi_setup_sd_card(bool wait_for_card = true)
       kiosk_restore_images();
 
     init_logfile();
+    g_scsi_started = true;
     reinitSCSI(true); // power-on with a card: the one place profiles are ingested
 
     boot_delay_ms = cfg->initPostDelay;
@@ -2350,6 +2407,11 @@ extern "C" void zuluscsi_setup(void)
     }
   }
 #endif
+
+  if (g_control_board_programming)
+  {
+    control_board_programming_loop(); // doesn't return
+  }
 
   
 
