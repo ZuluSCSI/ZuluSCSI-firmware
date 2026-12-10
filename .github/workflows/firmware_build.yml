@@ -1,5 +1,4 @@
-name: Build ZuluSCSI firmware
-
+name: Build ZuluSCSI Firmware
 on:
   push:
     tags:
@@ -16,109 +15,244 @@ on:
       - '**/*.txt'
   workflow_dispatch:
 
+env:
+  TARGETS: '["ZuluSCSI_Blaster", "ZuluSCSI_Wide", "ZuluSCSI_RP2040", "ZuluSCSI_Pico", "ZuluSCSI_Pico_DaynaPORT", "ZuluSCSI_Pico_2", "ZuluSCSI_Pico_2_DaynaPORT"]'
+
 jobs:
-  build_firmware:
-#    name: RHC-internal-Z4
-#    runs-on: self-hosted
-    name: Build firmware on GitHub using latest Ubuntu
+  setup-environment:
     runs-on: ubuntu-latest
+    outputs:
+      pio-version: ${{ steps.get-version.outputs.version }}
+      python-version: ${{ steps.setup-python-step.outputs.python-version }}
+      targets: ${{ steps.set_targets.outputs.targets }}
 
     steps:
-      - name: Check out code from GitHub
+      - id: set_targets
+        run: |
+          TARGETS='["ZuluSCSI_Blaster", "ZuluSCSI_Wide", "ZuluSCSI_RP2040", "ZuluSCSI_Pico", "ZuluSCSI_Pico_DaynaPORT", "ZuluSCSI_Pico_2", "ZuluSCSI_Pico_2_DaynaPORT"]'
+          echo "targets=$TARGETS" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout code
         uses: actions/checkout@v7
         with:
-          path: ZuluSCSI
-          fetch-depth: "0"
+          fetch-depth: 2                 # parent commit, for the diff
 
-      - name: Install dependencies
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        id: setup-python-step
+        with:
+          python-version: "3.x"
+
+      # Fetch the latest available PlatformIO version from PyPI
+      - name: Get PlatformIO version
+        id: get-version
+        
         run: |
+          # Use pip index to get versions and extract the latest one using grep/sed
+          PIO_VER=$(pip index versions platformio | grep -E "Available versions:" | sed -E 's/Available versions: //g' | awk -F', ' '{print $1}')
+          echo "PlatformIO Version: $PIO_VER"
+          echo "version=$PIO_VER" >> $GITHUB_OUTPUT
+        
+      - name: Create and Cache Virtual Environment
+        id: cache-venv
+        uses: actions/cache@v6
+        with:
+          path: &cache-path |
+            .venv
+            ~/.platformio
+            .pio/libdeps
+          # Uses the file hash of requirements.txt to uniquely identify this environment
+          key: ${{ runner.os }}-venv-${{ steps.setup-python-step.outputs.python-version }}-pio-${{ steps.get-version.outputs.version }}-ini-${{ hashFiles('platformio.ini') }}
+
+      - name: Install dependencies (only runs if cache misses)
+        if: steps.cache-venv.outputs.cache-hit != 'true'
+        run: &install_deps |
           sudo apt-get update
           sudo apt-get install zip
+          python -m venv .venv
+          source .venv/bin/activate
+          pip install --upgrade pip
+          pip install platformio
+          FLAGS=$(echo "$TARGETS" | jq -r 'map("-e \(.)") | join(" ")')
+          pio pkg install --no-save $FLAGS
 
-      - name: Install platformio
+  run-tests:
+    needs: setup-environment
+    runs-on: ubuntu-latest
+    env:
+      TARGETS: ${{ needs.setup-environment.outputs.targets }}
+    outputs:
+      pio-version: ${{ steps.re-get-version.outputs.version }}
+      python-version: ${{ steps.re-setup-python-step.outputs.python-version }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2                 # parent commit, for the diff
+
+      - name: Set up Python
+        id: re-setup-python-step
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+
+      # Fetch the latest available PlatformIO version from PyPI again - this is in case platformio gets update between the setup-environment job and this job
+      - name: Get PlatformIO version
+        id: re-get-version
+
         run: |
-          pip install -U platformio
+          # Use pip index to get versions and extract the latest one using grep/sed
+          PIO_VER=$(pip index versions platformio | grep -E "Available versions:" | sed -E 's/Available versions: //g' | awk -F', ' '{print $1}')
+          echo "PlatformIO Version: $PIO_VER"
+          echo "version=$PIO_VER" >> $GITHUB_OUTPUT
+
+      - name: Load Shared PlatformIO Environment
+        id: failed-cache-venv
+        uses: actions/cache@v6
+        with:
+          path: *cache-path
+          key: ${{ runner.os }}-venv-${{ steps.re-setup-python-step.outputs.python-version }}-pio-${{ steps.re-get-version.outputs.version }}-ini-${{ hashFiles('platformio.ini') }}
+
+      - name: Reinstall dependencies (only runs if cache misses)
+        if: steps.failed-cache-venv.outputs.cache-hit != 'true'
+        run: *install_deps
+
 
       - name: Test E11 and SIMH tape framing
         run: |
-          cd ZuluSCSI
+          source .venv/bin/activate
           python3 utils/test_e11_tapes.py
 
       - name: Test MODE SELECT parameter-list bounds
         run: |
-          cd ZuluSCSI
+          source .venv/bin/activate
           python3 utils/test_as400_mode_select_length.py
 
       - name: Test AS400_DiskSerialNumber normalization
         run: |
-          cd ZuluSCSI
+          source .venv/bin/activate
           python3 utils/test_as400_serial_override.py
 
       - name: Test manual media load policy
         run: |
-          cd ZuluSCSI
+          source .venv/bin/activate
           python3 utils/test_manual_media_load.py
 
-      - name: Build firmware
+  process-targets:
+    needs: setup-environment
+    runs-on: ubuntu-latest
+    env:
+      TARGETS: ${{ needs.setup-environment.outputs.targets }}
+    strategy:
+      fail-fast: false 
+      matrix:
+        target: ${{ fromJson(needs.setup-environment.outputs.targets) }}
+    outputs:
+      pio-version: ${{ steps.re-get-version.outputs.version }}
+      python-version: ${{ steps.re-setup-python-step.outputs.python-version }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2                 # parent commit, for the diff
+
+      - name: Set up Python
+        id: re-setup-python-step
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+
+      # Fetch the latest available PlatformIO version from PyPI again - this is in case platformio gets update between the setup-environment job and this job
+      - name: Get PlatformIO version
+        id: re-get-version
+
         run: |
-          cd ZuluSCSI
-          pio run -v -j8
+          # Use pip index to get versions and extract the latest one using grep/sed
+          PIO_VER=$(pip index versions platformio | grep -E "Available versions:" | sed -E 's/Available versions: //g' | awk -F', ' '{print $1}')
+          echo "PlatformIO Version: $PIO_VER"
+          echo "version=$PIO_VER" >> $GITHUB_OUTPUT
+
+      - name: Load Shared PlatformIO Environment
+        id: failed-cache-venv
+        uses: actions/cache@v6
+        with:
+          path: *cache-path
+          key: ${{ runner.os }}-venv-${{ steps.re-setup-python-step.outputs.python-version }}-pio-${{ steps.re-get-version.outputs.version }}-ini-${{ hashFiles('platformio.ini') }}  
+
+      - name: Reinstall dependencies (only runs if cache misses)
+        if: steps.failed-cache-venv.outputs.cache-hit != 'true'
+        run: *install_deps
+
+      - name: Run PlatformIO for RP2040 and RP2350 MCU targets
+        run: |
+          source .venv/bin/activate
+          pio run -e "${{ matrix.target }}"
+
+          
+      - name: Upload Membrowse Data
+        if: github.event.repository.private == false
+        uses: membrowse/membrowse-action@v1
+        with:
+          elf: ".pio/build/${{ matrix.target }}/firmware.elf"
+          target_name: ${{ matrix.target }}
+          api_key: ${{ secrets.MEMBROWSE_API_KEY }}
+          ld:     ".pio/build/${{ matrix.target }}/rp_linker.ld"
+          map_file: ".pio/build/${{ matrix.target }}/zuluscsi.map"  # optional: per-library attribution
+          skip_sections: ".heap"
 
       - name: Rename firmware files
         run: |
-          cd ZuluSCSI
           utils/rename_binaries.sh
 
       - name: Create bin package zip file
         run: |
-          cd ZuluSCSI
           utils/create_bin_package_zip.sh
+
+      - name: Upload Firmware Artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: firmware-${{ matrix.target }}
+          path: distrib/*
+
+
+  upload-firmware:
+    needs: process-targets
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all results into one folder
+        uses: actions/download-artifact@v7
+        with:
+          pattern: firmware-*
+          path: firmware
+          merge-multiple: true
+
+      - name: Delete firmware artifacts
+        uses: geekyeggo/delete-artifact@v6
+        with:
+          name: firmware-*
+          failOnError: false
 
       - name: Upload binaries into build artifacts
         uses: actions/upload-artifact@v7
         with:
-          path: ZuluSCSI/distrib/*.bin
+          path: firmware/*.bin
           name: ZuluSCSI binaries
 
       - name: Upload UF2s into build artifacts
         uses: actions/upload-artifact@v7
         with:
-          path: ZuluSCSI/distrib/*.uf2
+          path: firmware/*.uf2
           name: ZuluSCSI UF2s
 
       - name: Upload ELFs into build artifacts
         uses: actions/upload-artifact@v7
         with:
-          path: ZuluSCSI/distrib/*.elf
+          path: firmware/*.elf
           name: ZuluSCSI ELFs
 
       - name: Upload FW package into build artifacts
         uses: actions/upload-artifact@v7
         with:
-          path: ZuluSCSI/distrib/*.zip
+          path: firmware/*.zip
           name: ZuluSCSI FW package
           archive: false
-
-
-
-      - name: Upload to latest release
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        if: github.ref == 'refs/heads/main'
-        run: |
-          cd ZuluSCSI
-          git tag -d latest
-          git tag latest
-          git push origin --force latest
-          cd distrib
-          gh api repos/${GITHUB_REPOSITORY}/releases/tags/latest | jq -r '.assets[] | [.url] | @tsv' | xargs -n 1 gh api -X DELETE || true
-          gh release upload --repo ${GITHUB_REPOSITORY} --clobber latest *
-
-      - name: Upload to newly created release
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        if: ${{ startsWith(github.ref, 'refs/tags/') }}
-        run: |
-          cd ZuluSCSI/distrib
-          RELEASE=$(basename ${{github.ref}})
-          gh release upload --repo ${GITHUB_REPOSITORY} $RELEASE *
