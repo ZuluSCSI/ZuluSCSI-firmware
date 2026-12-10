@@ -54,7 +54,7 @@ static const char defaultMAC[] = { 0x00, 0x80, 0x19, 0xc0, 0xff, 0xee };
 static bool network_in_use = false;
 static bool g_wifi_reconnect = true;
 static char g_wifi_reconnect_ssid[32 + 1] = {0};
-static char g_wifi_reconnect_password[63 + 1] = {0};
+static char g_wifi_reconnect_password[64 + 1] = {0};
 
 // WiFi reconnection state (file-static so wifi_join can reset on credential change)
 static uint32_t wifi_reconnect_time = 0;
