@@ -200,6 +200,34 @@ static inline bool scsi_check_parity_16bit(uint32_t w)
     return ((w4 ^ p2) & 0x0101) == 0x0101;
 }
 
+// XOR of the 8 bits of each byte lane, returned in bit 0 of the lane
+// (bits 0, 8, 16 and 24). The other bits of the result are not meaningful.
+static inline uint32_t scsi_parity_fold_lanes(uint32_t x)
+{
+    x ^= x >> 4;
+    x ^= x >> 2;
+    x ^= x >> 1;
+    return x;
+}
+
+// Two 18-bit IO words a and b (bits above 17 zero) packed for
+// scsi_parity_fold_lanes(): returns the 16 data bits of a in the low half and
+// those of b in the high half, with the parity bits XORed into bit 7 of their
+// byte lane. *data gets the packed data bits without parity.
+static inline uint32_t scsi_parity_pack_pair(uint32_t a, uint32_t b, uint32_t *data)
+{
+#if defined(__ARM_FEATURE_DSP)
+    uint32_t d, p;
+    asm ("pkhbt %0, %1, %2, lsl #16" : "=r" (d) : "r" (a), "r" (b)); // (a & 0xFFFF) | (b << 16)
+    asm ("pkhtb %0, %1, %2, asr #16" : "=r" (p) : "r" (b), "r" (a)); // (b & 0xFFFF0000) | (a >> 16)
+#else
+    uint32_t d = (a & 0xFFFF) | (b << 16);
+    uint32_t p = (b & 0xFFFF0000) | (a >> 16);
+#endif
+    *data = d;
+    return d ^ (p << 7);
+}
+
 // Below are GPIO access definitions that are used from scsiPhy.cpp.
 
 // Write a single SCSI pin.

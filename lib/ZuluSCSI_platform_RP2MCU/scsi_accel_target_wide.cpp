@@ -721,29 +721,61 @@ static void process_dma_readbuf()
 
     if (g_scsi_dma.wide)
     {
-        // Read 16 bits per IO word. Parity is verified on each word so that
-        // errors cannot cancel across words.
-        bool parity_error = false;
-        while (src + 4 < end)
+        // Read 16 bits per IO word. Each IO word has the 18 bits read from the
+        // bus (active low) in bits 0-17: DB0-7 in 0-7, DB8-15 in 8-15, DBP0
+        // in 16 and DBP1 in 17, and zeros above them. A byte lane with its
+        // parity bit is valid when its 9 raw bits XOR to 0 (odd parity,
+        // inverted). Parity is verified on each byte lane of each word so
+        // that errors cannot cancel across words: the result of each lane is
+        // ORed into err, not XORed.
+        //
+        // Two words are handled at a time. Their data is packed into one
+        // 32-bit word (one byte lane per byte), the parity bits are XORed
+        // into bit 7 of their lane, and one fold collects each lane's XOR
+        // into bit 0 of that lane.
+        uint32_t err = 0;
+
+        if (((uintptr_t)dst & 2) && src < end)
         {
-            for (int unroll = 0; unroll < 4; unroll++)
+            // Align dst for 32-bit stores
+            uint32_t word = *src++;
+            *(uint16_t*)dst = (uint16_t)word;
+            dst += 2;
+            err |= scsi_parity_fold_lanes((word & 0xFFFF) ^ ((word >> 16) << 7));
+        }
+
+        while (src + 4 <= end)
+        {
+            for (int unroll = 0; unroll < 2; unroll++)
             {
-                uint32_t word = *src++;
-                *(uint16_t*)dst = (uint16_t)word;
-                dst += 2;
-                if (!scsi_check_parity_16bit(~word)) parity_error = true;
+                uint32_t data;
+                uint32_t x = scsi_parity_pack_pair(src[0], src[1], &data);
+                src += 2;
+                *(uint32_t*)dst = data;
+                dst += 4;
+                err |= scsi_parity_fold_lanes(x);
             }
         }
 
-        while (src < end)
+        while (src + 2 <= end)
+        {
+            uint32_t data;
+            uint32_t x = scsi_parity_pack_pair(src[0], src[1], &data);
+            src += 2;
+            *(uint32_t*)dst = data;
+            dst += 4;
+            err |= scsi_parity_fold_lanes(x);
+        }
+
+        if (src < end)
         {
             uint32_t word = *src++;
             *(uint16_t*)dst = (uint16_t)word;
             dst += 2;
-            if (!scsi_check_parity_16bit(~word)) parity_error = true;
+            err |= scsi_parity_fold_lanes((word & 0xFFFF) ^ ((word >> 16) << 7));
         }
 
-        if (parity_error)
+        if (err & 0x01010101)
         {
             dbgmsg("16-bit parity error at ", (int)(dst - g_scsi_dma.app_buf), "/", (int)g_scsi_dma.app_bytes);
             g_scsi_dma.parityerror = true;
