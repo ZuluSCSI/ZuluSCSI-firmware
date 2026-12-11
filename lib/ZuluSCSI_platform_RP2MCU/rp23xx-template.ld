@@ -83,6 +83,7 @@ SECTIONS
         *libAdafruit*:(.text .text*)
         *libRP2350_Logic_Sniffer.a*:(.text .text*)
         *libCUEParser.a*:(.text .text*)
+        *libcompact25519.a:(.text .text*)
 
 /* =============================================================== */
     /* Exclude as much code from flash as possible as the RP2350 series has twice as much SRAM */
@@ -103,8 +104,8 @@ SECTIONS
 
 
         /* Standard library floating point etc. functions */
-        *libm*:(.text .text*)
-        *libc*:(.text .text*)
+        *libm.a:(.text .text*)
+        *libc.a:(.text .text*)
         *libgcc*:*df*(.text .text*)
         *USB*(.text .text*)
         *SPI*(.text .text*)
@@ -113,8 +114,8 @@ SECTIONS
         *stdc*:(.text .text*)
         *supc*:(.text .text*)
         *nosys*:(.text .text*)
-        *libc*:*printf*(.text .text*)
-        *libc*:*toa*(.text .text*)
+        *libc.a:*printf*(.text .text*)
+        *libc.a:*toa*(.text .text*)
 
         /* C++ constructors and destructors */
         *(.text*_ZN*C1*)
