@@ -2,7 +2,7 @@ name: MemBrowse PR Comment
 
 on:
   workflow_run:
-    workflows: ["Membrowse - Memory reports"]
+    workflows: ["Build ZuluSCSI Firmware"]
     types:
       - completed
 
