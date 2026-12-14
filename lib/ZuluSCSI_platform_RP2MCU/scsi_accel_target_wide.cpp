@@ -415,6 +415,7 @@ static bool start_dma_write()
         // or back to WRITE in startWrite().
         if (buffer_done && words == 0)
         {
+            scsi_transfer_time_end();
             g_scsi_dma_state = SCSIDMA_WRITE_DONE;
 
         }
@@ -489,6 +490,7 @@ void scsi_accel_rp2040_startWrite(const uint8_t* data, uint32_t count, volatile 
 
     bool must_reconfig_gpio = (g_scsi_dma_state == SCSIDMA_IDLE);
     g_scsi_dma_state = SCSIDMA_WRITE;
+    scsi_transfer_time_begin();
     g_scsi_dma.app_buf = (uint8_t*)data;
     g_scsi_dma.app_bytes = count;
     g_scsi_dma.dma_bytes = 0;
@@ -644,6 +646,7 @@ static void scsi_accel_rp2040_stopWrite(volatile int *resetFlag)
     dma_channel_abort(SCSI_DMA_CH_A);
     dma_channel_abort(SCSI_DMA_CH_B);
     dma_irqn_set_channel_enabled(SCSI_DMA_IRQ_IDX, SCSI_DMA_CH_A, false);
+    scsi_transfer_time_end();
     g_scsi_dma_state = SCSIDMA_IDLE;
     SCSI_RELEASE_DATA_REQ();
     scsidma_config_gpio();
@@ -940,6 +943,7 @@ void scsi_accel_rp2040_startRead(uint8_t *data, uint32_t count, int *parityError
 
     bool must_reconfig_gpio = (g_scsi_dma_state == SCSIDMA_IDLE);
     g_scsi_dma_state = SCSIDMA_READ;
+    scsi_transfer_time_begin();
     g_scsi_dma.app_buf = (uint8_t*)data;
     g_scsi_dma.app_bytes = count;
     g_scsi_dma.dma_bytes = 0;
@@ -1025,6 +1029,7 @@ static void scsi_accel_rp2040_stopRead()
     dma_channel_abort(SCSI_DMA_CH_A);
     dma_channel_abort(SCSI_DMA_CH_B);
     dma_irqn_set_channel_enabled(SCSI_DMA_IRQ_IDX, SCSI_DMA_CH_A, false);
+    scsi_transfer_time_end();
     g_scsi_dma_state = SCSIDMA_IDLE;
     SCSI_RELEASE_DATA_REQ();
     scsidma_config_gpio();
@@ -1215,6 +1220,7 @@ static void scsi_dma_irq()
             if (g_scsi_dma.app_bytes == 0)
             {
                 // Set state to DONE only after readbuf processing is done
+                scsi_transfer_time_end();
                 g_scsi_dma_state = SCSIDMA_READ_DONE;
             }
         }
@@ -1331,6 +1337,7 @@ void scsi_accel_rp2040_init()
         }
     }
 
+    scsi_transfer_time_end();
     g_scsi_dma_state = SCSIDMA_IDLE;
     scsidma_config_gpio();
 
