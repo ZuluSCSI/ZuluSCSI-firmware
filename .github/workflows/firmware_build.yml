@@ -215,6 +215,11 @@ jobs:
     needs: process-targets
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
       - name: Download all results into one folder
         uses: actions/download-artifact@v7
         with:
