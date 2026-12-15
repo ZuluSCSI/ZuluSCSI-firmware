@@ -942,6 +942,17 @@ bool scsiDiskOpenHDDImage(int target_idx, const char *filename, int scsi_lun, in
             {
                 logmsg("---- Jaz 1GB disk (", (int)img.file.size(), " bytes) is not exactly ", JAZ1GB_DISK_SIZE, " bytes, may not work correctly");
             }
+
+            // Remaining life of the format and of the medium, shown by the
+            // Iomega Tools in "Disk Information". A new cartridge is 100 %.
+            char jazSection[SCSI_INI_SECTION_SIZE];
+            scsiGetIniSection(target_idx, jazSection, sizeof(jazSection));
+            long formatLife = ini_getl(jazSection, "JazFormatLife", 100, CONFIGFILE);
+            long diskLife = ini_getl(jazSection, "JazDiskLife", 100, CONFIGFILE);
+            img.jazFormatLife = formatLife < 0 ? 0 : (formatLife > 100 ? 100 : formatLife);
+            img.jazDiskLife = diskLife < 0 ? 0 : (diskLife > 100 ? 100 : diskLife);
+            logmsg("---- Jaz format life remaining ", (int)img.jazFormatLife,
+                   " %, disk life remaining ", (int)img.jazDiskLife, " %");
         }
 
         quirksCheck(&img);
@@ -2749,6 +2760,18 @@ static void doReadCapacity16()
             scsiDev.target->sense.asc = MEDIUM_NOT_PRESENT;
             scsiDev.phase = STATUS;
         }
+}
+
+extern "C"
+int scsiDiskJazFormatLife()
+{
+    return ((image_config_t*)scsiDev.target->cfg)->jazFormatLife;
+}
+
+extern "C"
+int scsiDiskJazDiskLife()
+{
+    return ((image_config_t*)scsiDev.target->cfg)->jazDiskLife;
 }
 
 extern "C"

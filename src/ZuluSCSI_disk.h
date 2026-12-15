@@ -74,6 +74,10 @@ struct image_config_t: public S2S_TargetCfg
     // default option of '0' disables this functionality
     uint8_t ejectButton;
 
+    // Iomega Jaz: remaining life of format and disk in percent (reported to the Iomega Tools)
+    uint8_t jazFormatLife;
+    uint8_t jazDiskLife;
+
     // Eject function for fixed disks
     bool ejectFixedDiskEnable;
     bool ejectFixedDiskReadOnly;

@@ -58,5 +58,8 @@ void scsiDiskReportLUNs(void);
 int doTestUnitReady();
 // 1 if a medium is loaded (not ejected, image file open), no side effects
 int scsiDiskIsMediumPresent();
+// Iomega Jaz: remaining life of the format / of the disk in percent
+int scsiDiskJazFormatLife();
+int scsiDiskJazDiskLife();
 
 #endif
