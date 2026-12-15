@@ -197,6 +197,17 @@ mass_storage_mode platform_rebooted_into_mass_storage();
 typedef void (*sd_callback_t)(uint32_t bytes_complete);
 void platform_set_sd_callback(sd_callback_t func, const uint8_t *buffer);
 
+#ifdef SD_USE_RP2350_SDIO
+// While enabled, SD card writes can return as soon as the data has been copied to the
+// SDIO driver's write buffer, and the write completes in the background.
+// Any later SD card access waits for it to complete, and retries it after a CRC error.
+#define PLATFORM_HAS_SD_WRITE_BUFFERING 1
+void platform_set_sd_write_buffering(bool enable);
+
+// Number of buffered SD card writes since startup that failed even after retry
+uint32_t platform_get_sd_write_buffer_failures();
+#endif
+
 // Check if there is a serial interface connected
 bool platform_serial_connected();
 

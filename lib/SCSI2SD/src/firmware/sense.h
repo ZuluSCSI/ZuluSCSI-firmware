@@ -182,6 +182,7 @@ typedef struct
 	bool filemark;
 	bool eom;
 	bool ili;
+	bool deferred; // Deferred error (response code 71h), info holds the LBA
 } ScsiSense;
 
 #endif

@@ -54,6 +54,10 @@ void scsiDiskInit(void);
 void scsiDiskReset(void);
 void scsiDiskPoll(void);
 int scsiDiskCommand(void);
+
+// Turn failures of writes that completed after their status was sent into a
+// pending deferred error on the target that issued them.
+void scsiDiskCheckDeferredErrors(void);
 void scsiDiskReportLUNs(void);
 int doTestUnitReady();
 

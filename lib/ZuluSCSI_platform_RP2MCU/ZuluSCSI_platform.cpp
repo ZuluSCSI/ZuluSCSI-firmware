@@ -1706,6 +1706,11 @@ void platform_poll()
     adc_poll();
     led_pwm_breath_poll();
 
+#ifdef SD_USE_RP2350_SDIO
+    // Retry a buffered SD card write if it failed in the background
+    rp2350_sdio_sdfat_poll();
+#endif
+
 #if defined(ENABLE_AUDIO_OUTPUT_SPDIF) || defined(ENABLE_AUDIO_OUTPUT_I2S)
     if (!g_scsi_initiator)
     {
@@ -2618,6 +2623,16 @@ SdioConfig g_sd_sdio_config(DMA_SDIO);
 void platform_set_sd_callback(sd_callback_t func, const uint8_t *buffer)
 {
     rp2350_sdio_sdfat_set_callback(func, buffer);
+}
+
+void platform_set_sd_write_buffering(bool enable)
+{
+    rp2350_sdio_sdfat_set_write_buffering(enable);
+}
+
+uint32_t platform_get_sd_write_buffer_failures()
+{
+    return rp2350_sdio_sdfat_get_write_buffer_failures();
 }
 #endif
 #endif
