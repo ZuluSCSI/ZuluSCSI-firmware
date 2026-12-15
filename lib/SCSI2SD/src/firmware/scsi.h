@@ -92,8 +92,8 @@ typedef enum
 #endif
 
 // Default data bytes of the Iomega Jaz vendor mode page 0x2F, as reported by a
-// real Jaz 1GB drive (rev J.83): byte 1 (0x1E) is probably the drive sleep time
-// in minutes (30).
+// real Jaz 1GB drive (rev J.83): byte 1 (0x1E) is the drive sleep time in
+// minutes (30), as confirmed with the Iomega tools on a real drive.
 extern const uint8_t IomegaJazVendorPageDefault[4];
 
 // Shadow parameters, possibly not saved to flash yet.
