@@ -68,3 +68,13 @@ bool scsi_accel_rp2040_isReadFinished(const uint8_t* data);
 // If a parity error has been noticed in any buffer since starting the read, parityError is set to 1.
 void scsi_accel_rp2040_finishRead(const uint8_t *data, uint32_t count, int *parityError, volatile int *resetFlag);
 
+// Transfer time statistics, implemented in scsiPhy.cpp.
+// The acceleration code calls scsi_transfer_time_begin() when its DMA starts
+// moving data and scsi_transfer_time_end() before it marks the transfer done or
+// idle, from the main loop or the DMA IRQ. Both may be called more than once.
+void scsi_transfer_time_begin();
+void scsi_transfer_time_end();
+
+// Microseconds spent in completed transfers, wraps around every 71 minutes
+uint32_t scsi_transfer_time_us();
+

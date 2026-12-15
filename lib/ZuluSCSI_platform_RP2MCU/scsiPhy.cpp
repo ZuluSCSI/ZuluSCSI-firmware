@@ -30,11 +30,48 @@
 #include "ZuluSCSI_log_trace.h"
 #include "ZuluSCSI_config.h"
 #include "scsi_accel_target.h"
+#include "ZuluSCSI_activity.h"
 #include "hardware/structs/iobank0.h"
+#include "hardware/timer.h"
 #include <scsi2sd.h>
 extern "C" {
 #include <scsi.h>
 #include <scsi2sd_time.h>
+}
+
+/*****************************/
+/* Transfer time statistics  */
+/*****************************/
+
+// Time spent actually moving data over the SCSI bus, without the time the
+// firmware waits for the SD card between transfers. Begin is only called while
+// no transfer is running, and end is called before the transfer is marked done,
+// so begin and end never race even when the DMA IRQ runs on the other core.
+static volatile bool     g_scsi_transfer_active;
+static volatile uint32_t g_scsi_transfer_start_us;
+static volatile uint32_t g_scsi_transfer_total_us;
+
+void scsi_transfer_time_begin()
+{
+    if (!g_scsi_transfer_active)
+    {
+        g_scsi_transfer_start_us = time_us_32();
+        g_scsi_transfer_active = true;
+    }
+}
+
+void scsi_transfer_time_end()
+{
+    if (g_scsi_transfer_active)
+    {
+        g_scsi_transfer_total_us += time_us_32() - g_scsi_transfer_start_us;
+        g_scsi_transfer_active = false;
+    }
+}
+
+uint32_t scsi_transfer_time_us()
+{
+    return g_scsi_transfer_total_us;
 }
 
 /***********************/
@@ -391,6 +428,14 @@ extern "C" uint32_t scsiEnterPhaseImmediate(int phase)
         g_scsi_phase = (SCSI_PHASE)phase;
         scsiLogPhaseChange(phase);
 
+        // Time the data phases for the transfer rate shown on the USB console
+        g_scsi_activity.end_data_phase(scsi_transfer_time_us());
+        if ((phase == DATA_IN || phase == DATA_OUT) && scsiDev.target)
+        {
+            g_scsi_activity.begin_data_phase(scsiDev.target->targetId & S2S_CFG_TARGET_ID_BITS, phase == DATA_IN,
+                                             scsi_transfer_time_us());
+        }
+
 #ifndef RP2MCU_DISABLE_SCSI_ACCEL
         // Select between synchronous vs. asynchronous SCSI writes
         bool syncstatus = false;
@@ -459,6 +504,7 @@ extern "C" uint32_t scsiEnterPhaseImmediate(int phase)
 // Release all signals
 void scsiEnterBusFree(void)
 {
+    g_scsi_activity.end_data_phase(scsi_transfer_time_us());
     g_scsi_phase = BUS_FREE;
     g_wide_data_in_bytes = 0;
     g_wide_data_in_misaligned = false;
@@ -530,12 +576,17 @@ extern "C" void scsiWrite(const uint8_t* data, uint32_t count)
 extern "C" void scsiStartWrite(const uint8_t* data, uint32_t count)
 {
     scsiLogDataIn(data, count);
+    if (scsiDev.phase == DATA_IN && scsiDev.target)
+    {
+        g_scsi_activity.add_read(scsiDev.target->targetId & S2S_CFG_TARGET_ID_BITS, count);
+    }
     if (useWideMode() && count > 0)
     {
         if (g_wide_data_in_bytes & 1) g_wide_data_in_misaligned = true;
         g_wide_data_in_bytes += count;
     }
 #ifdef RP2MCU_DISABLE_SCSI_ACCEL
+    scsi_transfer_time_begin();
     if (useWideMode())
     {
         // 16-bit bus width
@@ -555,6 +606,7 @@ extern "C" void scsiStartWrite(const uint8_t* data, uint32_t count)
             scsiWriteOneByte(data[i]);
         }
     }
+    scsi_transfer_time_end();
 #else
     scsi_accel_rp2040_startWrite(data, count, &scsiDev.resetFlag);
 #endif
@@ -633,7 +685,13 @@ extern "C" void scsiStartRead(uint8_t* data, uint32_t count, int *parityError)
 {
     if (!(scsiDev.boardCfg.flags & S2S_CFG_ENABLE_PARITY)) { parityError = NULL; }
 
+    if (scsiDev.phase == DATA_OUT && scsiDev.target)
+    {
+        g_scsi_activity.add_write(scsiDev.target->targetId & S2S_CFG_TARGET_ID_BITS, count);
+    }
+
 #ifdef RP2MCU_DISABLE_SCSI_ACCEL
+    scsi_transfer_time_begin();
     if (useWideMode())
     {
         // 16-bit bus width
@@ -653,6 +711,7 @@ extern "C" void scsiStartRead(uint8_t* data, uint32_t count, int *parityError)
             data[i] = scsiReadOneByte(parityError);
         }
     }
+    scsi_transfer_time_end();
 #else
     scsi_accel_rp2040_startRead(data, count, parityError, &scsiDev.resetFlag);
 #endif

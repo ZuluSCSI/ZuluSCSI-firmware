@@ -89,6 +89,12 @@ void platform_flush_usb_log();
 // be overwritten in place by starting the next text with a carriage return.
 // Before more log output, the platform ends such a line.
 void platform_write_console(const char *text);
+
+// Write part of a status line to the USB console without waiting.
+// Writes only after all pending log output has been sent, so that log lines are not
+// split up. Log output written later starts on a new line.
+// Returns the number of bytes written, which can be 0.
+uint32_t platform_write_console_nonblocking(const char *text, uint32_t len);
 bool platform_emergency_log_save();
 
 // Timing and delay functions.

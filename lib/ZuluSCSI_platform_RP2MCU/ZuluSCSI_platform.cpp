@@ -43,6 +43,7 @@
 #include "custom_timings.h"
 #include <ZuluSCSI_settings.h>
 #include "ZuluSCSI_usb_console_media.h"
+#include "ZuluSCSI_usb_console_device.h"
 #include "ZuluSCSI_usb_console_erase.h"
 #include "ZuluSCSI_sd_trimcheck.h"
 #ifdef ZULUCONTROL_FIRMWARE 
@@ -137,7 +138,8 @@ typedef enum
     USB_INPUT_BUTTON_4,
     USB_INPUT_MEDIA_SUBMENU,
     USB_INPUT_ERASE_SD_CARD,
-    USB_INPUT_SD_TRIMCHECK
+    USB_INPUT_SD_TRIMCHECK,
+    USB_INPUT_DEVICE_SUBMENU
 }
 usb_input_type_t;
 
@@ -1162,6 +1164,9 @@ uint32_t platform_write_to_serial(uint8_t* data, uint32_t len)
 // A line written by platform_write_console() has not been ended
 static bool g_usb_console_line_open;
 
+// Position in the log buffer up to which the log has been sent to USB
+static uint32_t g_usb_log_pos;
+
 // Send log data to USB UART if USB is connected.
 // Data is retrieved from the shared log ring buffer and
 // this function sends as much as fits in USB CDC buffer.
@@ -1174,7 +1179,7 @@ static bool g_usb_console_line_open;
 static int32_t usb_log_poll()
 {
 #ifndef PIO_FRAMEWORK_ARDUINO_NO_USB
-    static uint32_t logpos = 0;
+    uint32_t &logpos = g_usb_log_pos;
 
     if (!usb_serial_connected()) return -1;
 
@@ -1245,6 +1250,29 @@ void platform_write_console(const char *text)
 
     size_t len = strlen(text);
     g_usb_console_line_open = (len > 0 && text[len - 1] != '\n');
+}
+
+uint32_t platform_write_console_nonblocking(const char *text, uint32_t len)
+{
+#ifndef PIO_FRAMEWORK_ARDUINO_NO_USB
+    if (len == 0 || g_log_lock || !usb_serial_connected()) return 0;
+
+#ifdef PLATFORM_MASS_STORAGE
+    if (platform_msc_lock_get()) return 0; // Avoid re-entrant USB events
+#endif
+
+    // Do not split log lines that are still being sent
+    if (log_get_buffer_len() != g_usb_log_pos) return 0;
+
+    uint32_t sent = platform_write_to_serial((uint8_t *)text, len);
+    if (sent > 0)
+    {
+        g_usb_console_line_open = (text[sent - 1] != '\n');
+    }
+    return sent;
+#else
+    return 0;
+#endif
 }
 
 // Grab input from USB Serial terminal
@@ -1624,6 +1652,7 @@ void platform_poll()
 {
     usb_input_poll();
     usb_log_poll();
+    serialDeviceMenuPoll();
     adc_poll();
     led_pwm_breath_poll();
 
@@ -2185,6 +2214,13 @@ static usb_input_type_t serial_menu(menu_context_t context)
             return USB_INPUT_NONE;
         }
 
+        // Route to the device info submenu while it is active
+        if (serialDeviceMenuActive())
+        {
+            serialDeviceMenuProcess((char)read);
+            return USB_INPUT_NONE;
+        }
+
         switch((char) read)
         {
             case 'X':
@@ -2264,6 +2300,13 @@ static usb_input_type_t serial_menu(menu_context_t context)
                 else
                     match_keyed = false;
                 break;
+            case 'V':
+            case 'v':
+                if (context ==  MENU_CONTEXT_TARGET_MAIN)
+                    input_type = USB_INPUT_DEVICE_SUBMENU;
+                else
+                    match_keyed = false;
+                break;
             case 'Y':
             case 'y':
                 yes_keyed = true;
@@ -2305,6 +2348,7 @@ static usb_input_type_t serial_menu(menu_context_t context)
                 (context == MENU_CONTEXT_TARGET_MAIN && g_enabled_cow_buttons & 8)     ? "    '4' - push function button 4 (cow init, currently ": "", (g_enabled_cow_buttons & 8) ? ((g_cow_button_state & 8) ? "enabled)\r\n" : "disabled)\r\n") : "",
 
                 (context == MENU_CONTEXT_TARGET_MAIN) ? "    'm' - media management (image select, eject, insert)\r\n" : "",
+                (context == MENU_CONTEXT_TARGET_MAIN) ? "    'v' - device info and transfer throughput\r\n" : "",
                 (context == MENU_CONTEXT_TARGET_MAIN) ? "    'c' - check how the SD card handles erase (TRIM), uses a temporary file\r\n" : "",
                 (context == MENU_CONTEXT_TARGET_MAIN) ? "    't' - erase (TRIM) entire SD card -- DESTROYS ALL DATA\r\n" : ""
                 "  press 'y' after a command to confirm and execute"
@@ -2401,6 +2445,9 @@ static usb_input_type_t serial_menu(menu_context_t context)
                 case USB_INPUT_SD_TRIMCHECK:
                     sdTrimCheckRun();
                     break;
+                case USB_INPUT_DEVICE_SUBMENU:
+                    serialDeviceMenuEnter();
+                    break;
                 default:
                     input_type = USB_INPUT_NONE;
             }
@@ -2479,6 +2526,9 @@ static usb_input_type_t serial_menu(menu_context_t context)
                     break;
                 case USB_INPUT_MEDIA_SUBMENU:
                     logmsg("Enter media management submenu, press 'y' to engage or any key to clear");
+                    break;
+                case USB_INPUT_DEVICE_SUBMENU:
+                    logmsg("Enter device info and throughput submenu, press 'y' to engage or any key to clear");
                     break;
                 default:
                     input_type = USB_INPUT_NONE;
