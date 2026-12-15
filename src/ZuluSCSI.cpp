@@ -1636,6 +1636,52 @@ static bool mountSDCard()
   return true;
 }
 
+#ifdef RECLOCKING_SUPPORTED
+// Mount the SD card again after the system clock changed. Some cards do not
+// respond to commands for a while after the clock change (seen: up to about
+// 1.1 s on a Blaster), so keep retrying for a time before giving up and
+// leaving it to the main loop's card detection.
+static bool mountSDCardAfterReclock()
+{
+  const uint32_t retry_time_ms = 2000;
+  const uint32_t max_retry_delay_ms = 400;
+  uint32_t retry_delay_ms = 50;
+  uint32_t start = millis();
+
+  for (int attempt = 1; ; attempt++)
+  {
+    if (mountSDCard())
+    {
+      if (attempt > 1)
+      {
+        logmsg("SD card mounted after reclock on attempt ", attempt, ", ",
+               (int)(millis() - start), " ms after the first try");
+      }
+      return true;
+    }
+
+    uint32_t elapsed = millis() - start;
+    if (attempt == 1)
+    {
+      logmsg("SD card not responding after reclock, error ", SD.sdErrorCode(),
+             " data ", (uint32_t)SD.sdErrorData(), ", retrying for up to ", (int)retry_time_ms, " ms");
+    }
+
+    if (elapsed >= retry_time_ms)
+    {
+      logmsg("ERROR: SD card mount after reclock failed after ", attempt, " attempts in ",
+             (int)elapsed, " ms, last error ", SD.sdErrorCode(), " data ", (uint32_t)SD.sdErrorData());
+      return false;
+    }
+
+    platform_reset_watchdog();
+    delay(retry_delay_ms);
+    retry_delay_ms *= 2;
+    if (retry_delay_ms > max_retry_delay_ms) retry_delay_ms = max_retry_delay_ms;
+  }
+}
+#endif
+
 // `power_on_with_sd` is true only for the power-on call, made once the card
 // has mounted and before the SCSI bus has been served. It is what lends
 // scsiDev.data to zpdbProfilesInit() so it can ingest /zulu_profiles. The
@@ -2297,10 +2343,23 @@ static void zuluscsi_setup_sd_card(bool wait_for_card = true)
     if (speed_grade != zuluscsi_speed_grade_t::SPEED_GRADE_DEFAULT)
     { 
       logmsg("Speed grade set to ", g_scsi_settings.getSpeedGradeString(), " reclocking system");
+
+      // Finish any SD card transfer before the clock changes. A read left open
+      // for prefetch, or a write the card is still programming, must not be cut
+      // off by the reclock, or the card can fail to respond to reinitialization.
+      // The log file is closed here, while the card still works, rather than
+      // after the reclock in mountSDCard().
+      g_logfile.close();
+      if (g_sdcard_present && SD.card() && !SD.card()->syncDevice())
+      {
+        logmsg("Finishing SD card transfers before reclocking failed, error ", SD.sdErrorCode(),
+               " data ", (uint32_t)SD.sdErrorData());
+      }
+
       if (platform_reclock(speed_grade))
       {
         logmsg("======== Reinitializing ZuluSCSI after reclock ========");
-        g_sdcard_present = mountSDCard();
+        g_sdcard_present = mountSDCardAfterReclock();
       }
     }
     else

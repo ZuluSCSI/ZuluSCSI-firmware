@@ -1328,9 +1328,10 @@ bool scsi_accel_rp2040_setSyncMode(int syncOffset, int syncPeriod, bool wide)
 
             // The DMA-based parity verification method will start dropping bytes
             // if total period for read from SCSI bus is less than 13 clock cycles.
-            // Limit it to 14 to be safe.
+            // On RP2350 at 254 MHz, 13 cycles is 51 ns, just within the 50 ns Fast-20
+            // period, while 14 cycles (55 ns) limits reads to 18.1 MB/s.
 #ifdef ZULUSCSI_MCU_RP23XX
-            if (rtotalPeriod < 14) rtotalPeriod = 14;
+            if (rtotalPeriod < 13) rtotalPeriod = 13;
 #else
             if (rtotalPeriod < 18) rtotalPeriod = 18; // RP2040 DMA is slightly slower
 #endif

@@ -30,8 +30,10 @@
 #include <hardware/gpio.h>
 #include <hardware/pio.h>
 #include <hardware/uart.h>
+#include <hardware/i2c.h>
 #include <hardware/pll.h>
 #include <hardware/clocks.h>
+#include <hardware/vreg.h>
 #include <hardware/spi.h>
 #include <hardware/adc.h>
 #include <hardware/pwm.h>
@@ -183,10 +185,46 @@ static void gpio_conf(uint gpio, gpio_function_t fn, bool pullup, bool pulldown,
     }
 }
 
+// I2C runs from clk_sys, and i2c_set_baudrate() computes its SCL dividers from
+// the clock at the time it is called. Read the baud rate of each enabled I2C
+// before reclocking, so it can be set again for the new clock afterwards.
+static void reclock_save_i2c_baudrates(uint32_t baud[NUM_I2CS])
+{
+    uint32_t sys_hz = clock_get_hz(clk_sys);
+    for (uint i = 0; i < NUM_I2CS; i++)
+    {
+        i2c_hw_t *hw = i2c_get_hw(I2C_INSTANCE(i));
+        uint32_t period = hw->fs_scl_hcnt + hw->fs_scl_lcnt;
+        baud[i] = 0;
+        if ((hw->enable & I2C_IC_ENABLE_ENABLE_BITS) && period > 0)
+        {
+            // Let a transfer in progress finish before the clock changes
+            absolute_time_t timeout = make_timeout_time_ms(10);
+            while ((hw->status & I2C_IC_STATUS_ACTIVITY_BITS) && !time_reached(timeout))
+            {
+            }
+            baud[i] = (sys_hz + period / 2) / period;
+        }
+    }
+}
+
+static void reclock_restore_i2c_baudrates(const uint32_t baud[NUM_I2CS])
+{
+    for (uint i = 0; i < NUM_I2CS; i++)
+    {
+        if (baud[i] != 0)
+        {
+            i2c_set_baudrate(I2C_INSTANCE(i), baud[i]);
+        }
+    }
+}
+
 static void reclock() {
     // ensure UART is fully drained before we mess up its clock
     if (uart_is_enabled(uart0))
         uart_tx_wait_blocking(uart0);
+    uint32_t i2c_baud[NUM_I2CS];
+    reclock_save_i2c_baudrates(i2c_baud);
     // switch clk_sys and clk_peri to pll_usb
     // see code in 2.15.6.1 of the datasheet for useful comments
     clock_configure(clk_sys,
@@ -199,6 +237,16 @@ static void reclock() {
             CLOCKS_CLK_PERI_CTRL_AUXSRC_VALUE_CLKSRC_PLL_USB,
             48 * MHZ,
             48 * MHZ);
+#ifdef ZULUSCSI_MCU_RP23XX
+    // Clocks above 252 MHz need a raised core voltage.
+    // Raise it before speeding up, and only lower it after slowing down.
+    bool overclocked = g_zuluscsi_timings->clk_hz > 252000000;
+    if (overclocked)
+    {
+        vreg_set_voltage(VREG_VOLTAGE_1_20);
+        busy_wait_us(10000);
+    }
+#endif
     // reset PLL
     pll_init(pll_sys,
         g_zuluscsi_timings->pll.refdiv,
@@ -217,9 +265,14 @@ static void reclock() {
             CLOCKS_CLK_PERI_CTRL_AUXSRC_VALUE_CLKSRC_PLL_SYS,
             g_zuluscsi_timings->clk_hz,
             g_zuluscsi_timings->clk_hz);
+#ifdef ZULUSCSI_MCU_RP23XX
+    if (!overclocked)
+        vreg_set_voltage(VREG_VOLTAGE_DEFAULT);
+#endif
     // reset UART for the new clock speed
     if (uart_is_enabled(uart0))
         uart_init(uart0, 1000000);
+    reclock_restore_i2c_baudrates(i2c_baud);
 }
 
 uint32_t platform_sys_clock_in_hz()
@@ -785,8 +838,10 @@ void platform_late_init()
     logmsg("Reclock Wide based boards to standardized speed");
     platform_reclock(SPEED_GRADE_BASE_155MHZ);
 #elif defined(ZULUSCSI_BLASTER)
+    // The RM2 Wi-Fi module no longer needs a lower clock: its PIO SPI divider
+    // follows the system clock (CYW43_PIO_CLOCK_DIV_DYNAMIC).
     logmsg("Reclock Blaster based boards to standardized speed");
-    platform_reclock(SPEED_GRADE_BASE_155MHZ);
+    platform_reclock(SPEED_GRADE_BASE_203MHZ);
 #elif defined(ZULUSCSI_PICO_2)
     logmsg("Reclock Pico 2/2W based boards to standardized speed");
     platform_reclock(SPEED_GRADE_BASE_155MHZ);
@@ -831,12 +886,7 @@ void platform_late_init()
     }
     else
     {
-#  if ZULUSCSI_BLASTER
-            logmsg("RM2 not found, upclocking");
-            platform_reclock(SPEED_GRADE_BASE_203MHZ);
-#  else
-            logmsg("RM2 not found");
-#  endif
+        logmsg("RM2 not found");
     }
 #endif 
 

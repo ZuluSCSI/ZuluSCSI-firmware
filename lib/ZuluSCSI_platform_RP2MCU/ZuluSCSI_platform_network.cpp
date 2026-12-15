@@ -28,6 +28,8 @@ extern "C" {
 #include <cyw43.h>
 #include <pico/cyw43_arch.h>
 #include <pico/unique_id.h>
+#include <pico/cyw43_driver.h>
+#include <hardware/clocks.h>
 
 #ifndef CYW43_IOCTL_GET_RSSI
 #define CYW43_IOCTL_GET_RSSI (0xfe)
@@ -132,6 +134,26 @@ bool platform_network_supported()
 #endif
 }
 
+// The Wi-Fi chip is driven over SPI by a PIO state machine, with the SPI clock at
+// half the PIO clock. The SDK's default PIO divider of 2 suits 150 MHz, but at the
+// TurboMax 254 MHz system clock it gives 63.5 MHz SPI, above the chip's 50 MHz
+// limit, and connecting fails. Keep the PIO clock at most 80 MHz (40 MHz SPI).
+// Takes effect when the Wi-Fi driver is initialized.
+static uint32_t g_network_pio_div = 2;
+
+static void platform_network_set_pio_clock()
+{
+#if CYW43_PIO_CLOCK_DIV_DYNAMIC
+	const uint32_t max_pio_hz = 80000000;
+	uint32_t sys_hz = clock_get_hz(clk_sys);
+	uint32_t div = (sys_hz + max_pio_hz - 1) / max_pio_hz;
+	if (div < 2)
+		div = 2;
+	cyw43_set_pio_clkdiv_int_frac8(div, 0);
+	g_network_pio_div = div;
+#endif
+}
+
 bool platform_network_init(char *mac)
 {
 	pico_unique_board_id_t board_id;
@@ -156,7 +178,10 @@ bool platform_network_init(char *mac)
 	memset(wifi_network_list, 0, sizeof(wifi_network_list));
 
 	cyw43_deinit(&cyw43_state);
+	platform_network_set_pio_clock();
 	cyw43_init(&cyw43_state);
+	logmsg("Wi-Fi SPI clock: ", (int)(clock_get_hz(clk_sys) / g_network_pio_div / 2 / 1000), " kHz, PIO divider ",
+		(int)g_network_pio_div, ", system clock ", (int)(clock_get_hz(clk_sys) / 1000), " kHz");
 
 	if (mac == NULL || (mac[0] == 0 && mac[1] == 0 && mac[2] == 0 && mac[3] == 0 && mac[4] == 0 && mac[5] == 0))
 	{
@@ -182,6 +207,11 @@ bool platform_network_init(char *mac)
 	// setting the MAC requires libpico to be compiled with CYW43_USE_OTP_MAC=0
 	memcpy(cyw43_state.mac, mac, sizeof(cyw43_state.mac));
 	cyw43_arch_enable_sta_mode();
+	if (!(cyw43_state.itf_state & (1 << CYW43_ITF_STA)))
+	{
+		// cyw43_arch_enable_sta_mode() does not return the error
+		logmsg("ERROR: Wi-Fi chip did not start, loading its firmware over SPI failed");
+	}
 	cyw43_wifi_get_mac(&cyw43_state, CYW43_ITF_STA, read_mac);
 	char mac_hex_string[4*6] = {0};
 	sprintf(mac_hex_string, "%02X:%02X:%02X:%02X:%02X:%02X", read_mac[0], read_mac[1], read_mac[2], read_mac[3], read_mac[4], read_mac[5]);
@@ -254,7 +284,8 @@ bool platform_network_wifi_join(char *ssid, char *password, bool reconnect)
 	}
 	else
 	{
-		logmsg("Error occurred starting the Wi-Fi interface to SSID ", ssid);
+		logmsg("Error occurred starting the Wi-Fi interface to SSID ", ssid, ", error ", ret,
+			", Wi-Fi chip ", (cyw43_state.itf_state & (1 << CYW43_ITF_STA)) ? "started" : "not started");
 	}
 	return (ret == 0);
 }
@@ -425,12 +456,14 @@ int platform_network_send(uint8_t *buf, size_t len)
 bool platform_network_iface_check()
 {
 	cyw43_deinit(&cyw43_state);
+	platform_network_set_pio_clock();
 	cyw43_init(&cyw43_state);
 	return 0 == cyw43_gpio_set(&cyw43_state, PICO_W_GPIO_LED_PIN, 1);
 }
 
 void platform_network_deinit()
 {
+	platform_network_set_pio_clock();
 	cyw43_init(&cyw43_state);
 	cyw43_gpio_set(&cyw43_state, PICO_W_GPIO_LED_PIN, 0);
 	cyw43_deinit(&cyw43_state);

@@ -73,7 +73,8 @@ const char * const speed_grade_strings[] =
     "Test_6",
     "Test_7",
     "Test_8",
-    "Test_9"
+    "Test_9",
+    "Base254MHz"
 };
 
 // must be in the same order as zuluscsi_wifi_security_t in ZuluSCSI_settings.h

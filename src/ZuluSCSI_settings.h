@@ -46,7 +46,8 @@ typedef enum
     SPEED_GRADE_TEST_6,
     SPEED_GRADE_TEST_7,
     SPEED_GRADE_TEST_8,
-    SPEED_GRADE_TEST_9
+    SPEED_GRADE_TEST_9,
+    SPEED_GRADE_BASE_254MHZ
 } zuluscsi_speed_grade_t;
 
 // Wi-Fi security mode requested by the WiFiSecurity setting.
