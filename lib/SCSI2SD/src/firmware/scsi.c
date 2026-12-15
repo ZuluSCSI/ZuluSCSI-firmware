@@ -1700,6 +1700,7 @@ void scsiInit()
 			scsiDev.targets[i].liveCfg.tapeDensity = cfg->tapeDensity;
 			scsiDev.targets[i].liveCfg.tapeBufferedMode = cfg->tapeBufferedMode;
 			scsiDev.targets[i].liveCfg.disconnectTimeLimit = 0;
+			memcpy(scsiDev.targets[i].liveCfg.jazVendorPage, IomegaJazVendorPageDefault, sizeof(IomegaJazVendorPageDefault));
 		}
 		else
 		{

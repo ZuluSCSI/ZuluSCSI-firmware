@@ -313,6 +313,48 @@ static const uint8_t IomegaZip100VendorPage[] =
 	0x5c, 0xf, 0xff, 0xf
 };
 
+// Mode pages of a real Iomega Jaz 1GB (rev J.83), captured with FWB Hard Disk
+// Toolkit ("Drive Saved Parameters"). The PS bit (0x80) is set in the page code
+// of the savable pages exactly like on the real drive.
+const uint8_t IomegaJazVendorPageDefault[4] = {0x04, 0x1E, 0x00, 0x05};
+
+static const uint8_t IomegaJazReadWriteErrorRecoveryPage[] =
+{
+	0x81, // Page Code (PS=1)
+	0x0A, // Page Length
+	0xC0, // AWRE, ARRE
+	0x64, // Read retry count
+	0x00, 0x00, 0x00, 0x00,
+	0x64, // Write retry count
+	0x00, 0x00, 0x00
+};
+
+static const uint8_t IomegaJazDisconnectReconnectPage[] =
+{
+	0x82, // Page Code (PS=1)
+	0x0E, // Page Length
+	0x20, // Buffer full ratio
+	0x20, // Buffer empty ratio
+	0x00, 0x00, // Bus inactivity limit
+	0x00, 0x00, // Disconnect time limit
+	0x00, 0x00, // Connect time limit
+	0x00, 0x00, // Maximum burst size
+	0x00, // EMDP, DTDC
+	0x00, 0x00, 0x00 // Reserved
+};
+
+static const uint8_t IomegaJazCachingPage[] =
+{
+	0x88, // Page Code (PS=1)
+	0x0A, // Page Length
+	0x04, // WCE
+	0x00,
+	0xFF, 0xFF, // Disable pre-fetch transfer length
+	0x00, 0x00, // Minimum pre-fetch
+	0xFF, 0xFF, // Maximum pre-fetch
+	0xFF, 0xFF  // Maximum pre-fetch ceiling
+};
+
 #if 0
 /* Note: not currently used anywhere */
 static const uint8_t IomegaZip250VendorPage[] =
@@ -331,6 +373,64 @@ static void pageIn(int pc, int dataIdx, const uint8_t* pageData, int pageLen)
 	{
 		memset(&scsiDev.data[dataIdx+2], 0, pageLen - 2);
 	}
+}
+
+// MODE SENSE pages of the Iomega Jaz: the real drive reports exactly these
+// pages (in this order) for an all-pages request, regardless of the host
+// compatibility mode.
+static int isJazModeSensePage(int pageCode)
+{
+	return pageCode == 0x3F || pageCode == 0x01 || pageCode == 0x02 ||
+		pageCode == 0x08 || pageCode == 0x2F;
+}
+
+static int modeSenseJazPages(int pc, int idx, int pageCode)
+{
+	int start = idx;
+
+	if (pageCode == 0x01 || pageCode == 0x3F)
+	{
+		pageIn(pc, idx, IomegaJazReadWriteErrorRecoveryPage, sizeof(IomegaJazReadWriteErrorRecoveryPage));
+		idx += sizeof(IomegaJazReadWriteErrorRecoveryPage);
+	}
+
+	if (pageCode == 0x02 || pageCode == 0x3F)
+	{
+		pageIn(pc, idx, IomegaJazDisconnectReconnectPage, sizeof(IomegaJazDisconnectReconnectPage));
+		idx += sizeof(IomegaJazDisconnectReconnectPage);
+	}
+
+	if (pageCode == 0x08 || pageCode == 0x3F)
+	{
+		pageIn(pc, idx, IomegaJazCachingPage, sizeof(IomegaJazCachingPage));
+		idx += sizeof(IomegaJazCachingPage);
+	}
+
+	if (pageCode == 0x2F || pageCode == 0x3F)
+	{
+		scsiDev.data[idx] = 0x2F; // Page Code
+		scsiDev.data[idx + 1] = 4; // Page Length
+		if (pc == 0x01)
+		{
+			// Changeable values as reported by a real Jaz 1GB (J.83)
+			scsiDev.data[idx + 2] = 0xFF;
+			scsiDev.data[idx + 3] = 0xFF;
+			scsiDev.data[idx + 4] = 0x00;
+			scsiDev.data[idx + 5] = 0x0F;
+		}
+		else if (pc == 0x02)
+		{
+			memcpy(&scsiDev.data[idx + 2], IomegaJazVendorPageDefault, 4);
+		}
+		else
+		{
+			// Current and saved values (kept in RAM only)
+			memcpy(&scsiDev.data[idx + 2], scsiDev.target->liveCfg.jazVendorPage, 4);
+		}
+		idx += 6;
+	}
+
+	return idx - start;
 }
 
 static void doModeSense(int sixByteCmd, int dbd, int pc, int pageCode, int allocLength)
@@ -407,10 +507,17 @@ static void doModeSense(int sixByteCmd, int dbd, int pc, int pageCode, int alloc
 	uint8_t density = 0;
 	switch (scsiDev.target->cfg->deviceType)
 	{
+	case S2S_CFG_JAZ1GB:
+		mediumType = 0;
+		// A real Jaz reports 0x10 here, plus the Write-Protect bit.
+		deviceSpecificParam =
+			0x10 | ((blockDev.state & DISK_WP) ? 0x80 : 0);
+		density = 0; // reserved for direct access
+		break;
+
 	case S2S_CFG_FIXED:
 	case S2S_CFG_REMOVABLE:
 	case S2S_CFG_ZIP100:
-	case S2S_CFG_JAZ1GB:
 		mediumType = 0; // We should support various floppy types here!
 		// Contains cache bits (0) and a Write-Protect bit.
 		deviceSpecificParam =
@@ -548,6 +655,13 @@ static void doModeSense(int sixByteCmd, int dbd, int pc, int pageCode, int alloc
 	}
 
 	int pageFound = 0;
+
+	if (scsiDev.target->cfg->deviceType == S2S_CFG_JAZ1GB && isJazModeSensePage(pageCode))
+	{
+		pageFound = 1;
+		idx += modeSenseJazPages(pc, idx, pageCode);
+		goto modeSenseFinish;
+	}
 
 	if (pageCode == 0x01 || pageCode == 0x3F)
 	{
@@ -825,6 +939,7 @@ static void doModeSense(int sixByteCmd, int dbd, int pc, int pageCode, int alloc
 
 	}
 
+modeSenseFinish:
 	if (!pageFound)
 	{
 		// Unknown Page Code
@@ -1033,6 +1148,13 @@ static void doModeSelect(void)
 			case 0x0E: // CD audio control page
 			{
 				if (!modeSelectCDAudioControlPage(pageLen, idx)) goto bad;
+			}
+			break;
+			case 0x2F: // Iomega vendor page (Jaz: drive sleep time)
+			{
+				if (scsiDev.target->cfg->deviceType != S2S_CFG_JAZ1GB) break;
+				if (pageLen != 4) goto bad;
+				memcpy(scsiDev.target->liveCfg.jazVendorPage, &scsiDev.data[idx + 2], 4);
 			}
 			break;
 			//default:
