@@ -39,6 +39,11 @@
 #define SDIO_DMAIRQ_IDX 1
 #define SDIO_DMAIRQ DMA_IRQ_1
 
+// Write buffer for the last SD card write of a SCSI write command, see diskDataOut().
+// If the last write is larger, only its final 8 kB complete in the background.
+// The memory is shared with the 1 kB prefetch buffer.
+#define SDIO_SDFAT_WRITE_BUFFER 8192
+
 #define SDIO_DEFAULT_SPEED SDIO_HIGHSPEED_OVERCLOCK
 #define SDIO_MAX_CLOCK_RATE_EXCEED_PERCENT 15
 

@@ -371,6 +371,14 @@ static void process_Command()
 
 	control = scsiDev.cdb[scsiDev.cdbLen - 1];
 
+	// Pick up background write failures, and drop the deferred flag of sense
+	// data the host did not ask for: a new command replaces it.
+	scsiDiskCheckDeferredErrors();
+	if (command != 0x03)
+	{
+		scsiDev.target->sense.deferred = false;
+	}
+
 	scsiDev.cmdCount++;
 	const S2S_TargetCfg* cfg = scsiDev.target->cfg;
 
@@ -422,6 +430,17 @@ static void process_Command()
 	{
 		// REQUEST SENSE
 		uint32_t allocLength = scsiDev.cdb[4];
+
+		if (scsiDev.target->deferredErrorPending &&
+			scsiDev.target->sense.code == NO_SENSE)
+		{
+			// Nothing else to report, return the deferred error
+			scsiDev.target->deferredErrorPending = 0;
+			scsiDev.target->sense.code = MEDIUM_ERROR;
+			scsiDev.target->sense.asc = WRITE_ERROR_AUTO_REALLOCATION_FAILED;
+			scsiDev.target->sense.info = scsiDev.target->deferredErrorLba;
+			scsiDev.target->sense.deferred = true;
+		}
 
 		if (scsiDev.target->cfg->quirks == S2S_CFG_QUIRKS_XEBEC)
 		{
@@ -633,6 +652,15 @@ static void process_Command()
 				}
 #endif
 			}
+			else if (scsiDev.target->sense.deferred)
+			{
+				// Deferred error, Valid=1 with the LBA of the failed write
+				scsiDev.data[0] = 0xF1;
+				scsiDev.data[3] = scsiDev.target->sense.info >> 24;
+				scsiDev.data[4] = scsiDev.target->sense.info >> 16;
+				scsiDev.data[5] = scsiDev.target->sense.info >> 8;
+				scsiDev.data[6] = scsiDev.target->sense.info;
+			}
 			else if (scsiDev.target->sense.code == MEDIUM_ERROR
 				|| scsiDev.target->sense.code == HARDWARE_ERROR
 				|| scsiDev.target->sense.code == ABORTED_COMMAND)
@@ -733,6 +761,17 @@ static void process_Command()
 	{
 		// Report LUNs
 		scsiDiskReportLUNs();
+	}
+	else if (scsiDev.target->deferredErrorPending)
+	{
+		// A write that already returned GOOD status failed. Report it on this
+		// command instead of running it (SPC deferred error, response code 71h).
+		scsiDev.target->deferredErrorPending = 0;
+		scsiDev.target->sense.code = MEDIUM_ERROR;
+		scsiDev.target->sense.asc = WRITE_ERROR_AUTO_REALLOCATION_FAILED;
+		scsiDev.target->sense.info = scsiDev.target->deferredErrorLba;
+		scsiDev.target->sense.deferred = true;
+		enter_Status(CHECK_CONDITION);
 	}
 	// Some old SCSI drivers do NOT properly support
 	// unitAttention. eg. the Mac Plus would trigger a SCSI reset

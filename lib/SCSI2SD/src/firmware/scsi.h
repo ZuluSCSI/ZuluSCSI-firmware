@@ -146,6 +146,11 @@ typedef struct
 	uint8_t busWidth; // 0: 8-bit, 1: 16-bit, 2: 32-bit
 
 	uint8_t tapeBOM; // Beginning of Medium flag (tape at position 0)
+
+	// A write that completed after GOOD status was sent has failed. Reported
+	// as a deferred error on the next command, see scsiDiskCheckDeferredErrors().
+	uint8_t deferredErrorPending;
+	uint32_t deferredErrorLba;
 } TargetState;
 
 typedef struct
