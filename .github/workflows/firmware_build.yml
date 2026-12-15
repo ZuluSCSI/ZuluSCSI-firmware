@@ -204,10 +204,6 @@ jobs:
         run: |
           utils/rename_binaries.sh
 
-      - name: Create bin package zip file
-        run: |
-          utils/create_bin_package_zip.sh
-
       - name: Upload Firmware Artifacts
         uses: actions/upload-artifact@v7
         with:
@@ -223,7 +219,7 @@ jobs:
         uses: actions/download-artifact@v7
         with:
           pattern: firmware-*
-          path: firmware
+          path: distrib
           merge-multiple: true
 
       - name: Delete firmware artifacts
@@ -235,24 +231,28 @@ jobs:
       - name: Upload binaries into build artifacts
         uses: actions/upload-artifact@v7
         with:
-          path: firmware/*.bin
+          path: distrib/*.bin
           name: ZuluSCSI binaries
 
       - name: Upload UF2s into build artifacts
         uses: actions/upload-artifact@v7
         with:
-          path: firmware/*.uf2
+          path: distrib/*.uf2
           name: ZuluSCSI UF2s
 
       - name: Upload ELFs into build artifacts
         uses: actions/upload-artifact@v7
         with:
-          path: firmware/*.elf
+          path: distrib/*.elf
           name: ZuluSCSI ELFs
+
+      - name: Create bin package zip file
+        run: |
+          utils/create_bin_package_zip.sh
 
       - name: Upload FW package into build artifacts
         uses: actions/upload-artifact@v7
         with:
-          path: firmware/*.zip
+          path: distrib/*.zip
           name: ZuluSCSI FW package
           archive: false
