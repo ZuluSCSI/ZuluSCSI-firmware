@@ -2751,6 +2751,13 @@ static void doReadCapacity16()
         }
 }
 
+extern "C"
+int scsiDiskIsMediumPresent()
+{
+    image_config_t &img = *(image_config_t*)scsiDev.target->cfg;
+    return !img.ejected && img.file.isOpen();
+}
+
 /*************************/
 /* TestUnitReady command */
 /*************************/

@@ -56,5 +56,7 @@ void scsiDiskPoll(void);
 int scsiDiskCommand(void);
 void scsiDiskReportLUNs(void);
 int doTestUnitReady();
+// 1 if a medium is loaded (not ejected, image file open), no side effects
+int scsiDiskIsMediumPresent();
 
 #endif
