@@ -674,8 +674,70 @@ static zuluscsi_timings_t  predefined_timings[]  = {
             .audio_clocked = true,
         }
     },
+    // predefined_timings[10] - 254000000 - Wide with 84.7 MHz SD clock in high-speed overclock mode, compatible with I2S audio
+    {
+        .clk_hz = 254000000,
 
-    
+        .pll =
+        {
+            .refdiv = 1,
+            .vco_freq = 1524000000,
+            .post_div1 = 6,
+            .post_div2 = 1
+        },
+
+        .scsi =
+        {
+            .req_delay = 14,
+            .clk_period_ps = 3937,
+        },
+
+        .scsi_20 =
+        {
+            .delay0 = 3 - 1,
+            .delay1 = 7 - 1,
+            .total_period_adjust = 1,
+            .rdelay1 = 7 - 1,
+            .rtotal_period_adjust = 0,
+            .max_sync = 12,
+
+        },
+
+        .scsi_10 =
+        {
+            .delay0 = 7 - 1,
+            .delay1 = 12 - 1,
+            .total_period_adjust = 0,
+            .rdelay1 = 12 - 1,
+            .rtotal_period_adjust = 0,
+            .max_sync = 25,
+        },
+
+        .scsi_5 =
+        {
+            .delay0 = 8 - 1,
+            .delay1 = 12 - 1,
+            .total_period_adjust = 1,
+            .rdelay1 = 12 -1,
+            .rtotal_period_adjust = 1,
+            .max_sync = 50,
+            .clkdiv = 2,
+        },
+        .sdio =
+        {
+            .clk_div_1mhz = 30,// set by trail and error
+            .clk_div_pio = 5, // SDIO at 50MHz
+            .delay0 = 4 - 1, // subtract one for the instruction delay
+            .delay1 = 1 - 1  // clk_div_pio - delay0 and subtract one for the instruction delay
+        },
+        .audio =
+        {
+            // Divider for 44.1KHz to the nearest integer with a sys clk divided by 2 x 16-bit samples with the pio clock running 2x I2S clock
+            // 254Mhz / 16 / 2 / 2 / 44.1KHz = 89.99 ~= 90, 0.0063% slow
+            .clk_div_pio = 90,
+            .audio_clocked = true,
+        }
+    },
 };
 static zuluscsi_timings_t  current_timings;
 
@@ -695,7 +757,14 @@ bool set_timings(zuluscsi_speed_grade_t speed_grade)
     switch (speed_grade)
     {
 #ifdef ENABLE_AUDIO_OUTPUT_I2S
+#ifdef ZULUSCSI_MCU_RP23XX
     case SPEED_GRADE_MAX:
+        // 254 MHz with raised core voltage, keeps I2S audio accurate
+        timings_index = 10;
+        break;
+#else
+    case SPEED_GRADE_MAX:
+#endif
     case SPEED_GRADE_A:
         timings_index = 8;
         break;
@@ -722,6 +791,9 @@ bool set_timings(zuluscsi_speed_grade_t speed_grade)
         break;
 #elif defined(ZULUSCSI_MCU_RP23XX)
     case SPEED_GRADE_MAX:
+        // 254 MHz with raised core voltage
+        timings_index = 10;
+        break;
     case SPEED_GRADE_A:
         timings_index = 4;
         break;
@@ -822,6 +894,9 @@ bool set_timings(zuluscsi_speed_grade_t speed_grade)
         break;
     case SPEED_GRADE_TEST_9:
         timings_index = 9;
+        break;
+    case SPEED_GRADE_BASE_254MHZ:
+        timings_index = 10;
         break;
     default:
         break;
