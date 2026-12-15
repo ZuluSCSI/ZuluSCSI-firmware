@@ -669,6 +669,8 @@ bool createImageFile(char *imgname, uint64_t size)
 // - Size must start with a number. Unit of k, kb, m, mb, g, gb is supported,
 //   case-insensitive, with 1024 as the base. If no unit, assume MB.
 // - If target filename does not have extension (just .txt), use ".bin"
+// - Images with the prefix JZ (Iomega Jaz 1GB) always get the size of a Jaz disk,
+//   and a serial number that is unique to the image, stored in its last sector
 bool createImage(const char *cmd_filename, char imgname[MAX_FILE_PATH + 1])
 {
   uint64_t size;
@@ -679,10 +681,33 @@ bool createImage(const char *cmd_filename, char imgname[MAX_FILE_PATH + 1])
     return false;
   }
 
+  // Iomega Jaz 1GB disks have a fixed size
+  bool is_jaz = (tolower(imgname[0]) == 'j' && tolower(imgname[1]) == 'z');
+  if (is_jaz && size != JAZ1GB_DISK_SIZE)
+  {
+    logmsg("---- Jaz 1GB images have a fixed size, creating ", (int)JAZ1GB_DISK_SIZE,
+           " bytes instead of ", (int)size);
+    size = JAZ1GB_DISK_SIZE;
+  }
+
   // Create the actual image file
   if (!createImageFile(imgname, size))
   {
     return false;
+  }
+
+  if (is_jaz)
+  {
+    // Every Jaz disk has its own serial number, stored in the last sector of the image
+    char serial[19];
+    if (scsiDiskJazCreateSerial(imgname, serial))
+    {
+      logmsg("---- Jaz disk serial number ", serial);
+    }
+    else
+    {
+      logmsg("---- Failed to write the serial number of the Jaz disk '", imgname, "'");
+    }
   }
 
   // Remove the command file after successful creation

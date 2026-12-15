@@ -118,6 +118,8 @@ int scsiVendorCommand()
 				if (diskLife >= 100) spare = 2560;
 				else if (diskLife == 99) spare = 2551;
 				else spare = (uint16_t)((256 * (diskLife + 1) + 9) / 10);
+				const char *serial = scsiDiskJazSerial();
+				if (serial[0] != 0) memcpy(&scsiDev.data[22], serial, 18);
 				scsiDev.data[67] = (uint8_t)(((100 - formatLife) * 255 + 50) / 100);
 				scsiDev.data[68] = spare >> 8;
 				scsiDev.data[69] = spare & 0xFF;

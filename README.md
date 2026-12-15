@@ -223,6 +223,8 @@ If you need to use image files larger than 4GB, you _must_ use an exFAT-formatte
 ZuluSCSI firmware can create image files itself. To do this, create an empty text file with filename beginning with `Create`, such as `Create 1024M HD40.txt`.
 The file will be created next time the SD card is inserted, and the status LED will flash rapidly while image file generation is in progress, the status of which can also be monitored in real-time via USB serial console.
 
+For Iomega Jaz 1GB disks, `Create 1024M JZ40.txt` creates the image `JZ40.bin`. The size of a Jaz disk is fixed (1070617600 bytes), so the size in the filename is ignored. Every Jaz disk has its own serial number, which the Iomega Tools show in "Disk Information". It is written into the last sector of the image when the image is created, or when an image without a serial number is used for the first time, so it stays with the image file when it is copied or renamed. Do not copy the same Jaz image file to use it as a second disk: the copy has the same serial number.
+
 For AS/400 `AS400_DiskProfile=` SCSI IDs (see below), a correctly-sized image is created automatically the same way, with no `Create*.txt` file needed — the size comes from the profile's own captured capacity.
 
 AS/400 disk profiles

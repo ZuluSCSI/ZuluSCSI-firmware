@@ -77,6 +77,7 @@ struct image_config_t: public S2S_TargetCfg
     // Iomega Jaz: remaining life of format and disk in percent (reported to the Iomega Tools)
     uint8_t jazFormatLife;
     uint8_t jazDiskLife;
+    char jazSerial[19]; // unique serial number of the disk, 18 digits
 
     // Eject function for fixed disks
     bool ejectFixedDiskEnable;
@@ -196,6 +197,13 @@ void doPerformEject(image_config_t &img);
 void scsiDiskManualMediaLoadRemoveMedium(image_config_t &img);
 
 void scsiDiskCloseTray(image_config_t &img);
+
+// Iomega Jaz: every disk image has its own serial number of 18 digits, stored in the
+// last sector of the image. Fills in a new serial if the image does not have one yet.
+void scsiDiskJazLoadSerial(image_config_t &img, const char *imgname);
+
+// Writes a new Iomega Jaz serial number into the last sector of an image file
+bool scsiDiskJazCreateSerial(const char *imgname, char serial[19]);
 
 bool scsiDiskOpenHDDImage(int target_idx, const char *filename, int scsi_lun, int blocksize, S2S_CFG_TYPE type = S2S_CFG_FIXED, bool use_prefix = false);
 void scsiDiskLoadConfig(int target_idx);

@@ -59,6 +59,8 @@ int doTestUnitReady();
 // 1 if a medium is loaded (not ejected, image file open), no side effects
 int scsiDiskIsMediumPresent();
 // Iomega Jaz: remaining life of the format / of the disk in percent
+// Iomega Jaz: serial number of the loaded disk, 18 characters
+const char *scsiDiskJazSerial();
 int scsiDiskJazFormatLife();
 int scsiDiskJazDiskLife();
 
