@@ -197,6 +197,7 @@ void s2s_scsiInquiry()
 				case S2S_CFG_FLOPPY_14MB:
 				case S2S_CFG_REMOVABLE:
 				case S2S_CFG_ZIP100:
+				case S2S_CFG_JAZ1GB:
 					scsiDev.data[1] |= 0x80; // Removable bit.
 					break;
 
@@ -374,6 +375,14 @@ uint32_t s2s_getStandardInquiry(
 	{
 		out[3] = 2; // SCSI 2 response format.
 	}
+
+	if (cfg->deviceType == S2S_CFG_JAZ1GB)
+	{
+		// A real Iomega Jaz always reports the SCSI-2 response data format,
+		// even to hosts that select without ATN (e.g. classic Mac OS), which
+		// are otherwise treated as SCSI-1 initiators above.
+		out[3] = 2;
+	}
 	memcpy(&out[8], cfg->vendor, sizeof(cfg->vendor));
 	memcpy(&out[16], cfg->prodId, sizeof(cfg->prodId));
 	memcpy(&out[32], cfg->revision, sizeof(cfg->revision));
@@ -429,6 +438,7 @@ uint8_t getDeviceTypeQualifier()
 	case S2S_CFG_FLOPPY_14MB:
 	case S2S_CFG_REMOVABLE:
 	case S2S_CFG_ZIP100:
+	case S2S_CFG_JAZ1GB:
 		return 0;
 		break;
 

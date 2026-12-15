@@ -118,7 +118,7 @@ int8_t scsiDiskGetDynamicId()
 bool scsiDiskHasDynamicDirs()
 {
     static const char * const dirs[] = {
-        "HDn", "CDn", "REn", "MOn", "TPn", "FDn", "ZPn"
+        "HDn", "CDn", "REn", "MOn", "TPn", "FDn", "ZPn", "JZn"
     };
     for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++)
     {
@@ -268,6 +268,7 @@ bool scsiDiskTypeIsRemovable(S2S_CFG_TYPE type)
   case S2S_CFG_MO:
   case S2S_CFG_FLOPPY_14MB:
   case S2S_CFG_ZIP100:
+  case S2S_CFG_JAZ1GB:
   case S2S_CFG_REMOVABLE:
   case S2S_CFG_SEQUENTIAL:
     return true;
@@ -933,6 +934,15 @@ bool scsiDiskOpenHDDImage(int target_idx, const char *filename, int scsi_lun, in
                 logmsg("---- Zip 100 disk (", (int)img.file.size(), " bytes) is not exactly ", ZIP100_DISK_SIZE, " bytes, may not work correctly");
             }
         }
+        else if (type == S2S_CFG_JAZ1GB)
+        {
+            logmsg("---- Configuration as Iomega Jaz 1GB");
+            img.setDeviceType(S2S_CFG_JAZ1GB);
+            if(img.file.size() != JAZ1GB_DISK_SIZE)
+            {
+                logmsg("---- Jaz 1GB disk (", (int)img.file.size(), " bytes) is not exactly ", JAZ1GB_DISK_SIZE, " bytes, may not work correctly");
+            }
+        }
 
         quirksCheck(&img);
 
@@ -1291,6 +1301,7 @@ static void scsiDiskSetConfig(int target_idx)
             scsiDiskCheckDir("TPn", target_idx, &img, S2S_CFG_SEQUENTIAL, "tape");
             scsiDiskCheckDir("FDn", target_idx, &img, S2S_CFG_FLOPPY_14MB, "floppy");
             scsiDiskCheckDir("ZPn", target_idx, &img, S2S_CFG_ZIP100, "Iomega Zip 100");
+            scsiDiskCheckDir("JZn", target_idx, &img, S2S_CFG_JAZ1GB, "Iomega Jaz 1GB");
         }
 #endif
         strcpy(tmp, "HD0");
@@ -1320,6 +1331,10 @@ static void scsiDiskSetConfig(int target_idx)
         strcpy(tmp, "ZP0");
         tmp[2] = scsiEncodeID(target_idx);
         scsiDiskCheckDir(tmp, target_idx, &img, S2S_CFG_ZIP100, "Iomega Zip 100");
+
+        strcpy(tmp, "JZ0");
+        tmp[2] = scsiEncodeID(target_idx);
+        scsiDiskCheckDir(tmp, target_idx, &img, S2S_CFG_JAZ1GB, "Iomega Jaz 1GB");
 
     }
 
@@ -2038,6 +2053,7 @@ static void diskEjectAction(uint8_t buttonId)
                 cdromPerformEject(img);
             }
             else if (img.deviceType == S2S_CFG_ZIP100 
+                    || img.deviceType == S2S_CFG_JAZ1GB
                     || img.deviceType == S2S_CFG_REMOVABLE 
                     || img.deviceType == S2S_CFG_FLOPPY_14MB 
                     || img.deviceType == S2S_CFG_MO
@@ -5281,6 +5297,7 @@ static void loadImageToggleEject(uint8_t id, const char* next_filename)
         cdromLoadImage(img, next_filename);
     }
     else if (img.deviceType == S2S_CFG_ZIP100 
+            || img.deviceType == S2S_CFG_JAZ1GB
             || img.deviceType == S2S_CFG_REMOVABLE 
             || img.deviceType == S2S_CFG_FLOPPY_14MB 
             || img.deviceType == S2S_CFG_MO

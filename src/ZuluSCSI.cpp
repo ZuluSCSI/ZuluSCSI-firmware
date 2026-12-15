@@ -1220,6 +1220,7 @@ bool findHDDImages()
       bool is_re = (tolower(name[0]) == 'r' && tolower(name[1]) == 'e');
       bool is_tp = (tolower(name[0]) == 't' && tolower(name[1]) == 'p');
       bool is_zp = (tolower(name[0]) == 'z' && tolower(name[1]) == 'p');
+      bool is_jz = (tolower(name[0]) == 'j' && tolower(name[1]) == 'z');
 #ifdef ZULUSCSI_NETWORK
       bool is_ne = (tolower(name[0]) == 'n' && tolower(name[1]) == 'e');
       bool is_am = (tolower(name[0]) == 'a' && tolower(name[1]) == 'm');
@@ -1228,7 +1229,7 @@ bool findHDDImages()
       bool is_sn = (tolower(name[0]) == 's' && tolower(name[1]) == 'n');
 #endif // ENABLE_AUDIO_STREAM
 
-      if (is_hd || is_cd || is_fd || is_mo || is_re || is_tp || is_zp
+      if (is_hd || is_cd || is_fd || is_mo || is_re || is_tp || is_zp || is_jz
 #ifdef ZULUSCSI_NETWORK
         || is_ne || is_am
 #endif // ZULUSCSI_NETWORK
@@ -1357,6 +1358,7 @@ bool findHDDImages()
         if (is_re) type = S2S_CFG_REMOVABLE;
         if (is_tp) type = S2S_CFG_SEQUENTIAL;
         if (is_zp) type = S2S_CFG_ZIP100;
+        if (is_jz) type = S2S_CFG_JAZ1GB;
 #ifdef ENABLE_AUDIO_STREAM
         if (is_sn) type = S2S_CFG_AUDIO;
 #endif // ENABLE_AUDIO_STREAM
@@ -2122,6 +2124,7 @@ static void init_eject_button()
       S2S_CFG_TYPE dev_type = (S2S_CFG_TYPE)scsiDev.targets[i].cfg->deviceType;
       if (dev_type == S2S_CFG_OPTICAL
           ||dev_type == S2S_CFG_ZIP100
+          || dev_type == S2S_CFG_JAZ1GB
           || dev_type == S2S_CFG_REMOVABLE
           || dev_type == S2S_CFG_FLOPPY_14MB
           || dev_type == S2S_CFG_MO

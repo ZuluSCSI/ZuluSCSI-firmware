@@ -51,6 +51,7 @@ static bool isRemovableType(S2S_CFG_TYPE type)
         case S2S_CFG_MO:
         case S2S_CFG_SEQUENTIAL:
         case S2S_CFG_ZIP100:
+        case S2S_CFG_JAZ1GB:
             return true;
         default:
             return false;
@@ -95,6 +96,7 @@ const char* controlGetDeviceTypeName(uint8_t scsi_id)
         case S2S_CFG_MO:          return "MO";
         case S2S_CFG_SEQUENTIAL:  return "Tape";
         case S2S_CFG_ZIP100:      return "Zip";
+        case S2S_CFG_JAZ1GB:      return "Jaz";
         default:                  return "Unknown";
     }
 }
@@ -203,6 +205,7 @@ bool controlGetImagePrefix(uint8_t scsi_id, char *buf, size_t buflen)
         case S2S_CFG_FLOPPY_14MB: tp = "fd"; break;
         case S2S_CFG_MO:          tp = "mo"; break;
         case S2S_CFG_ZIP100:      tp = "zp"; break;
+        case S2S_CFG_JAZ1GB:      tp = "jz"; break;
         default: return false;
     }
     buf[0] = tp[0];

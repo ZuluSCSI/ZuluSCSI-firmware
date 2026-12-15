@@ -251,6 +251,7 @@ void log_getl_device_type(const char *Key, long value)
         : value == 5 ? "Tape"
         : value == 6 ? "Network"
         : value == 7 ? "Zip100"
+        : value == 10 ? "Jaz1GB"
         : value == 8 ? "AmigaWiFi"
         : value == 9 ? "Audio"
         : "Unknown"
@@ -394,6 +395,7 @@ void ZuluSCSISettings::setDefaultDriveInfo(uint8_t scsiId, const char *presetNam
 #endif
 
     static const char * const iomega_driveinfo_removeable[4] = IOMEGA_DRIVEINFO_ZIP100;
+    static const char * const iomega_driveinfo_jaz1gb[4]     = IOMEGA_DRIVEINFO_JAZ1GB;
     
     const char * const * driveinfo = NULL;
     scsi_system_settings_t& cfgSys = m_sys;
@@ -509,6 +511,7 @@ void ZuluSCSISettings::setDefaultDriveInfo(uint8_t scsiId, const char *presetNam
                 case S2S_CFG_NETWORK:       driveinfo = apl_driveinfo_network; break;
                 case S2S_CFG_SEQUENTIAL:    driveinfo = apl_driveinfo_tape; break;
                 case S2S_CFG_ZIP100:        driveinfo = iomega_driveinfo_removeable; break;
+                case S2S_CFG_JAZ1GB:        driveinfo = iomega_driveinfo_jaz1gb; break;
                 case S2S_CFG_AMIGAWIFI:     driveinfo = driveinfo_amigawifi; break;
                 case S2S_CFG_AUDIO:         driveinfo = driveinfo_audio; break;
                 default:                    driveinfo = apl_driveinfo_fixed; break;
@@ -529,6 +532,7 @@ void ZuluSCSISettings::setDefaultDriveInfo(uint8_t scsiId, const char *presetNam
                 case S2S_CFG_AUDIO:         driveinfo = driveinfo_audio; break;
                 case S2S_CFG_SEQUENTIAL:    driveinfo = driveinfo_tape; break;
                 case S2S_CFG_ZIP100:        driveinfo = iomega_driveinfo_removeable; break;
+                case S2S_CFG_JAZ1GB:        driveinfo = iomega_driveinfo_jaz1gb; break;
                 default:                    driveinfo = driveinfo_fixed; break;
             }
         }

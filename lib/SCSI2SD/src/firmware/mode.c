@@ -410,6 +410,7 @@ static void doModeSense(int sixByteCmd, int dbd, int pc, int pageCode, int alloc
 	case S2S_CFG_FIXED:
 	case S2S_CFG_REMOVABLE:
 	case S2S_CFG_ZIP100:
+	case S2S_CFG_JAZ1GB:
 		mediumType = 0; // We should support various floppy types here!
 		// Contains cache bits (0) and a Write-Protect bit.
 		deviceSpecificParam =

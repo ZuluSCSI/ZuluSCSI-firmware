@@ -174,7 +174,7 @@
 // Default Iomega ZIP drive information
 #define IOMEGA_DRIVEINFO_ZIP100     {"IOMEGA", "ZIP 100", "D.13", ""}
 #define IOMEGA_DRIVEINFO_ZIP250     {"IOMEGA", "ZIP 250", "42.S", ""}
-#define IOMEGA_DRIVEINFO_JAZ        {"iomega", "jaz", "", ""}
+#define IOMEGA_DRIVEINFO_JAZ1GB     {"iomega", "jaz 1GB", "J.83", ""}
 
 // Default delay for SCSI phases.
 // Can be adjusted in ini file
@@ -194,6 +194,9 @@
 // Zip disk  media sizes
 #define ZIP100_DISK_SIZE    100663296 // bytes
 #define ZIP250_DISK_SIZE    250640384 // bytes
+
+// Jaz 1GB disk media size: 2091050 sectors of 512 bytes
+#define JAZ1GB_DISK_SIZE    1070617600 // bytes
 
 #define TAPE_DEFAULT_NAME  "tape.000"
 

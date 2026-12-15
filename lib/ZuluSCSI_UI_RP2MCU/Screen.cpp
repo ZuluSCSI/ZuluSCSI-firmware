@@ -153,6 +153,9 @@ const uint8_t *Screen::getIconForType(S2S_CFG_TYPE deviceType, bool loaded)
     
     case S2S_CFG_ZIP100:
       return icon_zip;
+
+    case S2S_CFG_JAZ1GB:
+      return icon_removable;
     
     case S2S_CFG_REMOVABLE:
       return icon_removable;
@@ -188,6 +191,9 @@ const uint8_t *Screen::getSmallIconForType(S2S_CFG_TYPE deviceType)
 
     case S2S_CFG_ZIP100:
       return icon_zip_small;
+
+    case S2S_CFG_JAZ1GB:
+      return icon_removable_small;
 
     case S2S_CFG_REMOVABLE:
       return icon_removable_small;
