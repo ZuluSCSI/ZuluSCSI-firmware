@@ -22,11 +22,10 @@
 
 # This script renames the built binaries according to version
 # number and platform.
-
-cd distrib
+ 
 DATE=$(date +%Y-%m-%d)
 VERSION=$(git describe --always)
 POSTFIX=_"$DATE"_"$VERSION".zip
-zip -9 "ZuluSCSI-binaries_$POSTFIX" *.bin
-zip -9 "ZuluSCSI-UF2s_$POSTFIX" *.uf2
-zip -9 "ZuluSCSI-ELFs_$POSTFIX" *.elf
+zip -9 "ZuluSCSI-binaries$POSTFIX" distrib/*.bin
+zip -9 "ZuluSCSI-UF2s$POSTFIX" distrib/*.uf2
+zip -9 "ZuluSCSI-ELFs$POSTFIX" distrib/*.elf
