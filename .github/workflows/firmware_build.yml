@@ -241,21 +241,21 @@ jobs:
       - name: Upload Bin files into artifacts
         uses: actions/upload-artifact@v7
         with:
-          path: distrib/ZuluSCSI-binaries_*.zip
+          path: ZuluSCSI-binaries_*.zip
           name: ZuluSCSI FW packages
           archive: false
 
       - name: Upload UF2 files into artifacts
         uses: actions/upload-artifact@v7
         with:
-          path: distrib/ZuluSCSI-UF2s_*.zip
+          path: ZuluSCSI-UF2s_*.zip
           name: ZuluSCSI FW packages
           archive: false
 
       - name: Upload ELF files into artifacts
         uses: actions/upload-artifact@v7
         with:
-          path: distrib/ZuluSCSI-ELFs_*.zip
+          path: ZuluSCSI-ELFs_*.zip
           name: ZuluSCSI FW packages
           archive: false
 
