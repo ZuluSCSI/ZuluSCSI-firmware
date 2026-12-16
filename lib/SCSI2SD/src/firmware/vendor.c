@@ -18,6 +18,7 @@
 
 #include "scsi.h"
 #include "vendor.h"
+#include "disk.h"
 #include "diagnostic.h"
 #include "toolbox.h"
 #include <string.h>
@@ -49,8 +50,97 @@ int scsiVendorCommand()
 
 	uint8_t command = scsiDev.cdb[0];
 
+	// iomega sense command of the Jaz 1GB. Responses were captured from a real
+	// drive (J.83) with and without a cartridge.
+	if (command == 0x06 && scsiDev.target->cfg->deviceType == S2S_CFG_JAZ1GB)
+	{
+		static const uint8_t jazSense1[0x60] =
+		{
+			0x01, 0x5E, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x11, 0xD7, 0x00, 0x00, 0x11, 0xD7, 0x41, 0xAF,
+			0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x1D, 0x00, 0xEA, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00,
+			0x00, 0x02, 0x0F, 0x1E, 0xE4, 0x46, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+			0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1B, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+			0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+			0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF3, 0x00, 0xF3, 0x09, 0xFA, 0x09, 0xFA
+		};
+		static const uint8_t jazSense2Medium[0x48] =
+		{
+			0x02, 0x46, 0x00, 0x02, 0x00, 0x00, 0x1F, 0xE8, 0x29, 0x00, 0x00, 0x02, 0x00, 0xFF, 0xFF, 0x00,
+			// byte 20: 0 = read/write (protection state)
+			0x00, 0xFF, 0xFF, 0x00, 0x00, 0x00,
+			// 22..39: serial number (a made-up value, not the one of a real drive)
+			'Z', 'U', 'L', 'U', 'S', 'C', 'S', 'I', '0', '0', '0', '0', '0', '0', '0', '0', '0', '1',
+			'J', 'A', 'Z', '1', ' ', ' ', ' ',
+			'I', 'O', 'M', '0', '1', '0', '0', 'H',
+			'v', '7', '4', ' ', ' ', ' ', ' ',
+			0x01, 0x00,
+			// 64..71: 67 = used part of the format life (0..255), 68/69 = remaining
+			// spare blocks, filled in below. The values are taken from a real drive.
+			0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x11
+		};
+		static const uint8_t jazSense2NoMedium[0x48] = {0x02, 0x46, 0x00, 0x04};
+
+		int subcommand = scsiDev.cdb[2];
+		uint8_t alloc_length = scsiDev.cdb[4];
+		int mediumPresent = scsiDiskIsMediumPresent();
+
+		if (subcommand == 0x1 && mediumPresent)
+		{
+			scsiDev.dataLen = alloc_length < sizeof(jazSense1) ? alloc_length : sizeof(jazSense1);
+			memcpy(scsiDev.data, jazSense1, scsiDev.dataLen);
+			scsiDev.phase = DATA_IN;
+		}
+		else if (subcommand == 0x1)
+		{
+			// the real drive reports "medium not present" without a cartridge
+			scsiDev.status = CHECK_CONDITION;
+			scsiDev.target->sense.code = NOT_READY;
+			scsiDev.target->sense.asc = MEDIUM_NOT_PRESENT;
+			scsiDev.phase = STATUS;
+		}
+		else if (subcommand == 0x2)
+		{
+			const uint8_t *src = mediumPresent ? jazSense2Medium : jazSense2NoMedium;
+			scsiDev.dataLen = alloc_length < sizeof(jazSense2Medium) ? alloc_length : sizeof(jazSense2Medium);
+			memcpy(scsiDev.data, src, sizeof(jazSense2Medium));
+			if (mediumPresent)
+			{
+				// Format life: byte 67 is the used part on a scale of 0..255
+				// (a real drive with 80 % left reports 0x33 = 20 % of 255).
+				// Disk life: bytes 68/69 are the remaining spare blocks. Measured
+				// with the Iomega Tools 5.1 (blocks -> shown percentage):
+				// 1280 -> 49, 2535 -> 98, 2551 -> 99 (real drive), 2560 -> 100,
+				// above 2560 the tool wraps around. Between 1 % and 98 % about 25.6
+				// blocks are one percent.
+				int formatLife = scsiDiskJazFormatLife();
+				int diskLife = scsiDiskJazDiskLife();
+				uint16_t spare;
+				if (diskLife >= 100) spare = 2560;
+				else if (diskLife == 99) spare = 2551;
+				else spare = (uint16_t)((256 * (diskLife + 1) + 9) / 10);
+				const char *serial = scsiDiskJazSerial();
+				if (serial[0] != 0) memcpy(&scsiDev.data[22], serial, 18);
+				scsiDev.data[67] = (uint8_t)(((100 - formatLife) * 255 + 50) / 100);
+				scsiDev.data[68] = spare >> 8;
+				scsiDev.data[69] = spare & 0xFF;
+			}
+			scsiDev.phase = DATA_IN;
+		}
+		else
+		{
+			scsiDev.status = CHECK_CONDITION;
+			scsiDev.target->sense.code = ILLEGAL_REQUEST;
+			scsiDev.target->sense.asc = INVALID_FIELD_IN_CDB;
+			scsiDev.phase = STATUS;
+		}
+	}
+	else if (command == 0x0C && scsiDev.target->cfg->deviceType == S2S_CFG_JAZ1GB)
+	{
+		// Sent by the Iomega Tools for "Erase Disk" without surface verify.
+		// What the real drive does here is not known, it is only accepted.
+	}
 	// iomega sense command
-	if (command == 0x06 && scsiDev.target->cfg->deviceType == S2S_CFG_ZIP100)
+	else if (command == 0x06 && scsiDev.target->cfg->deviceType == S2S_CFG_ZIP100)
 	{
 		int subcommand = scsiDev.cdb[2];
 		uint8_t alloc_length = scsiDev.cdb[4];

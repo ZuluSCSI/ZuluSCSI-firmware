@@ -49,6 +49,10 @@ static uint8_t StandardResponse[] =
 // Vendor, Product ID and Revision set by config
 
 
+static const char IomegaJazFirmwareDate[] = "02/28/97";
+static const char IomegaJazCopyright[] = "(c) Copyright, Iomega Corporation, 1995.";
+#define IOMEGA_JAZ_VENDOR_INQUIRY_SIZE 100 // bytes 36..135
+
 static const uint8_t SupportedVitalPages[] =
 {
 0x00, // "Direct-access device". AKA standard hard disk
@@ -197,6 +201,7 @@ void s2s_scsiInquiry()
 				case S2S_CFG_FLOPPY_14MB:
 				case S2S_CFG_REMOVABLE:
 				case S2S_CFG_ZIP100:
+				case S2S_CFG_JAZ1GB:
 					scsiDev.data[1] |= 0x80; // Removable bit.
 					break;
 
@@ -374,6 +379,14 @@ uint32_t s2s_getStandardInquiry(
 	{
 		out[3] = 2; // SCSI 2 response format.
 	}
+
+	if (cfg->deviceType == S2S_CFG_JAZ1GB)
+	{
+		// A real Iomega Jaz always reports the SCSI-2 response data format,
+		// even to hosts that select without ATN (e.g. classic Mac OS), which
+		// are otherwise treated as SCSI-1 initiators above.
+		out[3] = 2;
+	}
 	memcpy(&out[8], cfg->vendor, sizeof(cfg->vendor));
 	memcpy(&out[16], cfg->prodId, sizeof(cfg->prodId));
 	memcpy(&out[32], cfg->revision, sizeof(cfg->revision));
@@ -398,8 +411,21 @@ uint32_t s2s_getStandardInquiry(
 		out[7] = 0x00; // Disable sync and linked commands
 		out[4] = 0x75; // 117 length
 	}
+	if(cfg->deviceType == S2S_CFG_JAZ1GB)
+	{
+		// Vendor specific part of the INQUIRY data of a real Iomega Jaz 1GB
+		// (rev J.83, captured with FWB Hard Disk Toolkit): firmware date at
+		// byte 36, zeros up to byte 95 and a copyright notice at byte 96.
+		// The Iomega tools request the first 45 bytes of the INQUIRY data.
+		memset(&out[size], 0, IOMEGA_JAZ_VENDOR_INQUIRY_SIZE);
+		memcpy(&out[size], IomegaJazFirmwareDate, sizeof(IomegaJazFirmwareDate) - 1);
+		memcpy(&out[size + 60], IomegaJazCopyright, sizeof(IomegaJazCopyright) - 1);
+		size += IOMEGA_JAZ_VENDOR_INQUIRY_SIZE;
+		out[4] = 0x83; // 131, total length 136
+	}
 	// Iomega already has a vendor inquiry
-	if(cfg->deviceType != S2S_CFG_NETWORK && cfg->deviceType != S2S_CFG_ZIP100) {
+	if(cfg->deviceType != S2S_CFG_NETWORK && cfg->deviceType != S2S_CFG_ZIP100 &&
+		cfg->deviceType != S2S_CFG_JAZ1GB) {
 		memcpy(&out[size], INQUIRY_NAME, sizeof(INQUIRY_NAME) - 1);
 		size += sizeof(INQUIRY_NAME) - 1;
 		out[size++] = TOOLBOX_API;
@@ -429,6 +455,7 @@ uint8_t getDeviceTypeQualifier()
 	case S2S_CFG_FLOPPY_14MB:
 	case S2S_CFG_REMOVABLE:
 	case S2S_CFG_ZIP100:
+	case S2S_CFG_JAZ1GB:
 		return 0;
 		break;
 

@@ -46,6 +46,7 @@
 #include "QuirksCheck.h"
 #include <minIni.h>
 #include <string.h>
+#include <stdio.h>
 #include <strings.h>
 #include <assert.h>
 #include <SdFat.h>
@@ -118,7 +119,7 @@ int8_t scsiDiskGetDynamicId()
 bool scsiDiskHasDynamicDirs()
 {
     static const char * const dirs[] = {
-        "HDn", "CDn", "REn", "MOn", "TPn", "FDn", "ZPn"
+        "HDn", "CDn", "REn", "MOn", "TPn", "FDn", "ZPn", "JZn"
     };
     for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++)
     {
@@ -268,6 +269,7 @@ bool scsiDiskTypeIsRemovable(S2S_CFG_TYPE type)
   case S2S_CFG_MO:
   case S2S_CFG_FLOPPY_14MB:
   case S2S_CFG_ZIP100:
+  case S2S_CFG_JAZ1GB:
   case S2S_CFG_REMOVABLE:
   case S2S_CFG_SEQUENTIAL:
     return true;
@@ -933,6 +935,28 @@ bool scsiDiskOpenHDDImage(int target_idx, const char *filename, int scsi_lun, in
                 logmsg("---- Zip 100 disk (", (int)img.file.size(), " bytes) is not exactly ", ZIP100_DISK_SIZE, " bytes, may not work correctly");
             }
         }
+        else if (type == S2S_CFG_JAZ1GB)
+        {
+            logmsg("---- Configuration as Iomega Jaz 1GB");
+            img.setDeviceType(S2S_CFG_JAZ1GB);
+            if(img.file.size() != JAZ1GB_DISK_SIZE)
+            {
+                logmsg("---- Jaz 1GB disk (", (int)img.file.size(), " bytes) is not exactly ", JAZ1GB_DISK_SIZE, " bytes, may not work correctly");
+            }
+
+            // Remaining life of the format and of the medium, shown by the
+            // Iomega Tools in "Disk Information". A new cartridge is 100 %.
+            char jazSection[SCSI_INI_SECTION_SIZE];
+            scsiGetIniSection(target_idx, jazSection, sizeof(jazSection));
+            long formatLife = ini_getl(jazSection, "JazFormatLife", 100, CONFIGFILE);
+            long diskLife = ini_getl(jazSection, "JazDiskLife", 100, CONFIGFILE);
+            img.jazFormatLife = formatLife < 0 ? 0 : (formatLife > 100 ? 100 : formatLife);
+            img.jazDiskLife = diskLife < 0 ? 0 : (diskLife > 100 ? 100 : diskLife);
+            scsiDiskJazLoadSerial(img, filename);
+            logmsg("---- Jaz disk serial number ", img.jazSerial);
+            logmsg("---- Jaz format life remaining ", (int)img.jazFormatLife,
+                   " %, disk life remaining ", (int)img.jazDiskLife, " %");
+        }
 
         quirksCheck(&img);
 
@@ -1291,6 +1315,7 @@ static void scsiDiskSetConfig(int target_idx)
             scsiDiskCheckDir("TPn", target_idx, &img, S2S_CFG_SEQUENTIAL, "tape");
             scsiDiskCheckDir("FDn", target_idx, &img, S2S_CFG_FLOPPY_14MB, "floppy");
             scsiDiskCheckDir("ZPn", target_idx, &img, S2S_CFG_ZIP100, "Iomega Zip 100");
+            scsiDiskCheckDir("JZn", target_idx, &img, S2S_CFG_JAZ1GB, "Iomega Jaz 1GB");
         }
 #endif
         strcpy(tmp, "HD0");
@@ -1320,6 +1345,10 @@ static void scsiDiskSetConfig(int target_idx)
         strcpy(tmp, "ZP0");
         tmp[2] = scsiEncodeID(target_idx);
         scsiDiskCheckDir(tmp, target_idx, &img, S2S_CFG_ZIP100, "Iomega Zip 100");
+
+        strcpy(tmp, "JZ0");
+        tmp[2] = scsiEncodeID(target_idx);
+        scsiDiskCheckDir(tmp, target_idx, &img, S2S_CFG_JAZ1GB, "Iomega Jaz 1GB");
 
     }
 
@@ -2038,6 +2067,7 @@ static void diskEjectAction(uint8_t buttonId)
                 cdromPerformEject(img);
             }
             else if (img.deviceType == S2S_CFG_ZIP100 
+                    || img.deviceType == S2S_CFG_JAZ1GB
                     || img.deviceType == S2S_CFG_REMOVABLE 
                     || img.deviceType == S2S_CFG_FLOPPY_14MB 
                     || img.deviceType == S2S_CFG_MO
@@ -2733,6 +2763,168 @@ static void doReadCapacity16()
             scsiDev.target->sense.asc = MEDIUM_NOT_PRESENT;
             scsiDev.phase = STATUS;
         }
+}
+
+// Serial numbers of Iomega Jaz disks: 18 digits, stored in the last sector of the image.
+// The last sector is not used by HFS and not written by the formatting done by the
+// Iomega Tools. If it is overwritten, the disk gets a new serial number when it is loaded.
+#define JAZ_SERIAL_MAGIC "ZuluSCSI-Jaz-SN1"
+#define JAZ_SERIAL_MAGIC_LEN 16
+#define JAZ_SERIAL_SECTOR_SIZE 512
+
+static bool jazSerialValid(const char *s)
+{
+    for (int i = 0; i < 18; i++)
+    {
+        if (s[i] < '0' || s[i] > '9') return false;
+    }
+    return true;
+}
+
+static void jazSerialGenerate(const char *imgname, uint64_t imgsize, bool unique, char serial[19])
+{
+    // Mix the name and size of the image. A new serial also mixes the time and
+    // the identity of the SD card, so that equally named images differ.
+    uint32_t h0 = 0x811C9DC5U;
+    uint32_t h1 = 0x9E3779B9U;
+    uint32_t seed[6] = {(uint32_t)imgsize, (uint32_t)(imgsize >> 32), 0, 0, 0, 0};
+    if (unique)
+    {
+        cid_t sd_cid;
+        seed[2] = millis();
+        seed[3] = micros();
+        if (SD.card()->readCID(&sd_cid))
+        {
+            seed[4] = sd_cid.psn();
+            seed[5] = ((uint32_t)sd_cid.mdtYear() << 8) | sd_cid.mdtMonth();
+        }
+    }
+    for (const char *p = imgname; *p; p++)
+    {
+        h0 = (h0 ^ (uint8_t)*p) * 0x01000193U;
+        h1 = (h1 ^ (uint8_t)*p) * 0x85EBCA6BU;
+    }
+    for (int i = 0; i < 6; i++)
+    {
+        h0 = (h0 ^ seed[i]) * 0x01000193U;
+        h0 ^= h0 >> 15;
+        h1 = (h1 ^ seed[i]) * 0x85EBCA6BU;
+        h1 ^= h1 >> 13;
+    }
+
+    // "000" and 15 decimal digits
+    uint64_t value = (((uint64_t)h0 << 32) | h1) % 1000000000000000ULL;
+    serial[0] = serial[1] = serial[2] = '0';
+    for (int i = 17; i >= 3; i--)
+    {
+        serial[i] = '0' + (value % 10);
+        value /= 10;
+    }
+    serial[18] = '\0';
+}
+
+static void jazSerialToSector(const char serial[19], uint8_t *sector)
+{
+    memset(sector, 0, JAZ_SERIAL_SECTOR_SIZE);
+    memcpy(sector, JAZ_SERIAL_MAGIC, JAZ_SERIAL_MAGIC_LEN);
+    memcpy(sector + JAZ_SERIAL_MAGIC_LEN, serial, 18);
+}
+
+static bool jazSerialFromSector(const uint8_t *sector, char serial[19])
+{
+    if (memcmp(sector, JAZ_SERIAL_MAGIC, JAZ_SERIAL_MAGIC_LEN) != 0) return false;
+    if (!jazSerialValid((const char*)sector + JAZ_SERIAL_MAGIC_LEN)) return false;
+    memcpy(serial, sector + JAZ_SERIAL_MAGIC_LEN, 18);
+    serial[18] = '\0';
+    return true;
+}
+
+void scsiDiskJazLoadSerial(image_config_t &img, const char *imgname)
+{
+    uint64_t size = img.file.size();
+    uint8_t sector[JAZ_SERIAL_SECTOR_SIZE];
+
+    if (size >= JAZ_SERIAL_SECTOR_SIZE)
+    {
+        uint64_t offset = size - JAZ_SERIAL_SECTOR_SIZE;
+        bool readOk = img.file.seek(offset) &&
+                      img.file.read(sector, sizeof(sector)) == (ssize_t)sizeof(sector);
+        if (readOk && jazSerialFromSector(sector, img.jazSerial))
+        {
+            return;
+        }
+
+        jazSerialGenerate(imgname, size, true, img.jazSerial);
+
+        // Only an unused (all zero) last sector is overwritten. An image dumped from a
+        // real drive may have data there.
+        bool unused = readOk;
+        for (size_t i = 0; readOk && i < sizeof(sector); i++)
+        {
+            if (sector[i] != 0) unused = false;
+        }
+
+        if (unused && img.file.isWritable())
+        {
+            jazSerialToSector(img.jazSerial, sector);
+            if (img.file.seek(offset) &&
+                img.file.write(sector, sizeof(sector)) == (ssize_t)sizeof(sector))
+            {
+                img.file.flush();
+                logmsg("---- Wrote new serial number ", img.jazSerial, " of Jaz disk into the last sector of '", imgname, "'");
+                return;
+            }
+        }
+    }
+
+    // Cannot be saved (read-only image, or the last sector is in use): use a stable value
+    // derived from the name
+    jazSerialGenerate(imgname, size, false, img.jazSerial);
+    logmsg("---- Could not save the serial number in '", imgname, "', using ", img.jazSerial, " derived from the name");
+}
+
+bool scsiDiskJazCreateSerial(const char *imgname, char serial[19])
+{
+    FsFile file = SD.open(imgname, O_RDWR);
+    if (!file.isOpen()) return false;
+
+    uint64_t size = file.fileSize();
+    bool ok = false;
+    if (size >= JAZ_SERIAL_SECTOR_SIZE)
+    {
+        uint8_t sector[JAZ_SERIAL_SECTOR_SIZE];
+        jazSerialGenerate(imgname, size, true, serial);
+        jazSerialToSector(serial, sector);
+        ok = file.seekSet(size - JAZ_SERIAL_SECTOR_SIZE) &&
+             file.write(sector, sizeof(sector)) == sizeof(sector);
+    }
+    file.close();
+    return ok;
+}
+
+extern "C"
+const char *scsiDiskJazSerial()
+{
+    return ((image_config_t*)scsiDev.target->cfg)->jazSerial;
+}
+
+extern "C"
+int scsiDiskJazFormatLife()
+{
+    return ((image_config_t*)scsiDev.target->cfg)->jazFormatLife;
+}
+
+extern "C"
+int scsiDiskJazDiskLife()
+{
+    return ((image_config_t*)scsiDev.target->cfg)->jazDiskLife;
+}
+
+extern "C"
+int scsiDiskIsMediumPresent()
+{
+    image_config_t &img = *(image_config_t*)scsiDev.target->cfg;
+    return !img.ejected && img.file.isOpen();
 }
 
 /*************************/
@@ -5398,6 +5590,7 @@ static void loadImageToggleEject(uint8_t id, const char* next_filename)
         cdromLoadImage(img, next_filename);
     }
     else if (img.deviceType == S2S_CFG_ZIP100 
+            || img.deviceType == S2S_CFG_JAZ1GB
             || img.deviceType == S2S_CFG_REMOVABLE 
             || img.deviceType == S2S_CFG_FLOPPY_14MB 
             || img.deviceType == S2S_CFG_MO
