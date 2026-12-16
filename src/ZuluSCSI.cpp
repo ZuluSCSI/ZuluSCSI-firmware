@@ -517,8 +517,15 @@ bool createImageFile(char *imgname, uint64_t size)
   bool is_preallocated = false;
   if (file.preAllocate(size + footer_size))
   {
-    file.setValidLength(size + footer_size);
-    is_preallocated = true;
+    // Only exFAT knows a valid data length, so that the clusters that were
+    // just allocated read as zeros without writing them. On FAT12/16/32
+    // setValidLength() only compares the length with the file size and always
+    // succeeds, but the clusters keep whatever data the card had there before
+    // (e.g. the remains of a deleted image), so they must be zeroed below.
+    if (fat_type == FAT_TYPE_EXFAT && file.setValidLength(size + footer_size))
+    {
+      is_preallocated = true;
+    }
   }
   else
   {
