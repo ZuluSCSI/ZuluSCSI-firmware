@@ -233,24 +233,6 @@ jobs:
           name: firmware-*
           failOnError: false
 
-      - name: Upload binaries into build artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          path: distrib/*.bin
-          name: ZuluSCSI binaries
-
-      - name: Upload UF2s into build artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          path: distrib/*.uf2
-          name: ZuluSCSI UF2s
-
-      - name: Upload ELFs into build artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          path: distrib/*.elf
-          name: ZuluSCSI ELFs
-
       - name: Create asset zip files
         run: |
           utils/create_asset_zips.sh
