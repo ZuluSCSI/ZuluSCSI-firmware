@@ -167,6 +167,7 @@ bool msc_image_eligble(uint8_t t) {
     case S2S_CFG_REMOVABLE:
     case S2S_CFG_MO: /* not actually sure about this and zip */
     case S2S_CFG_ZIP100:
+    case S2S_CFG_JAZ2GB:
       return true;
 
     case S2S_CFG_OPTICAL: /* will not contain a MBR */

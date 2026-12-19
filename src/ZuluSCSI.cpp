@@ -676,6 +676,9 @@ bool createImageFile(char *imgname, uint64_t size)
 // - Size must start with a number. Unit of k, kb, m, mb, g, gb is supported,
 //   case-insensitive, with 1024 as the base. If no unit, assume MB.
 // - If target filename does not have extension (just .txt), use ".bin"
+// - Images with the prefix JZ (Iomega Jaz) always get
+//   the size of a Jaz disk (1GB for a requested size up to 1536 MB, else 2GB), and a serial number that is unique to the image,
+//   stored in its last sector
 bool createImage(const char *cmd_filename, char imgname[MAX_FILE_PATH + 1])
 {
   uint64_t size;
@@ -686,10 +689,35 @@ bool createImage(const char *cmd_filename, char imgname[MAX_FILE_PATH + 1])
     return false;
   }
 
+  // Iomega Jaz disks have a fixed size
+  bool is_jaz = (tolower(imgname[0]) == 'j' && tolower(imgname[1]) == 'z');
+  uint64_t jaz_size = (size <= 1536ULL * 1024 * 1024) ? JAZ1GB_DISK_SIZE : JAZ2GB_DISK_SIZE;
+  if (is_jaz && size != jaz_size)
+  {
+    // The sizes are logged in KiB, 2 GiB and more do not fit into an int in bytes
+    logmsg("---- Jaz images have a fixed size, creating ", (int)(jaz_size / 1024),
+           " KiB instead of ", (int)(size / 1024), " KiB");
+    size = jaz_size;
+  }
+
   // Create the actual image file
   if (!createImageFile(imgname, size))
   {
     return false;
+  }
+
+  if (is_jaz)
+  {
+    // Every Jaz disk has its own serial number, stored in the last sector of the image
+    char serial[19];
+    if (scsiDiskJazCreateSerial(imgname, serial))
+    {
+      logmsg("---- Jaz disk serial number ", serial);
+    }
+    else
+    {
+      logmsg("---- Failed to write the serial number of the Jaz disk '", imgname, "'");
+    }
   }
 
   // Remove the command file after successful creation
@@ -1227,6 +1255,7 @@ bool findHDDImages()
       bool is_re = (tolower(name[0]) == 'r' && tolower(name[1]) == 'e');
       bool is_tp = (tolower(name[0]) == 't' && tolower(name[1]) == 'p');
       bool is_zp = (tolower(name[0]) == 'z' && tolower(name[1]) == 'p');
+      bool is_jz = (tolower(name[0]) == 'j' && tolower(name[1]) == 'z');
 #ifdef ZULUSCSI_NETWORK
       bool is_ne = (tolower(name[0]) == 'n' && tolower(name[1]) == 'e');
       bool is_am = (tolower(name[0]) == 'a' && tolower(name[1]) == 'm');
@@ -1235,7 +1264,7 @@ bool findHDDImages()
       bool is_sn = (tolower(name[0]) == 's' && tolower(name[1]) == 'n');
 #endif // ENABLE_AUDIO_STREAM
 
-      if (is_hd || is_cd || is_fd || is_mo || is_re || is_tp || is_zp
+      if (is_hd || is_cd || is_fd || is_mo || is_re || is_tp || is_zp || is_jz
 #ifdef ZULUSCSI_NETWORK
         || is_ne || is_am
 #endif // ZULUSCSI_NETWORK
@@ -1364,6 +1393,7 @@ bool findHDDImages()
         if (is_re) type = S2S_CFG_REMOVABLE;
         if (is_tp) type = S2S_CFG_SEQUENTIAL;
         if (is_zp) type = S2S_CFG_ZIP100;
+        if (is_jz) type = S2S_CFG_JAZ2GB;
 #ifdef ENABLE_AUDIO_STREAM
         if (is_sn) type = S2S_CFG_AUDIO;
 #endif // ENABLE_AUDIO_STREAM
@@ -2175,6 +2205,7 @@ static void init_eject_button()
       S2S_CFG_TYPE dev_type = (S2S_CFG_TYPE)scsiDev.targets[i].cfg->deviceType;
       if (dev_type == S2S_CFG_OPTICAL
           ||dev_type == S2S_CFG_ZIP100
+          || S2S_CFG_IS_JAZ(dev_type)
           || dev_type == S2S_CFG_REMOVABLE
           || dev_type == S2S_CFG_FLOPPY_14MB
           || dev_type == S2S_CFG_MO
