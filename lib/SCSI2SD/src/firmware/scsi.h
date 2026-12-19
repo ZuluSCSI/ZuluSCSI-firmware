@@ -91,6 +91,11 @@ typedef enum
 #define SCSI2SD_BUFFER_SIZE (MAX_SECTOR_SIZE * 8)
 #endif
 
+// Default data bytes of the Iomega Jaz vendor mode page 0x2F, as reported by a
+// real Jaz 1GB drive (rev J.83): byte 1 (0x1E) is the drive sleep time in
+// minutes (30), as confirmed with the Iomega tools on a real drive.
+extern const uint8_t *scsiJazVendorPageDefault(int deviceType);
+
 // Shadow parameters, possibly not saved to flash yet.
 // Set via Mode Select
 typedef struct
@@ -104,6 +109,10 @@ typedef struct
 	// see scsiReconnect()'s use of this alongside SCSI-2 table 7's fixed
 	// disconnection delay.
 	uint16_t disconnectTimeLimit;
+
+	// Data bytes of the Iomega Jaz vendor mode page 0x2F (including the
+	// drive sleep time). Kept in RAM only, set via MODE SELECT.
+	uint8_t jazVendorPage[4];
 } LiveCfg;
 
 typedef struct {

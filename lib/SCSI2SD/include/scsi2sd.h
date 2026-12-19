@@ -70,9 +70,13 @@ typedef enum
 	S2S_CFG_ZIP100 = 7,
 	S2S_CFG_AMIGAWIFI = 8,
 	S2S_CFG_AUDIO = 9,
+	S2S_CFG_JAZ2GB = 10,
 	S2S_CFG_NOT_SET = 255
 
 } S2S_CFG_TYPE;
+
+// Iomega Jaz drive type
+#define S2S_CFG_IS_JAZ(t) ((t) == S2S_CFG_JAZ2GB)
 
 typedef enum
 {

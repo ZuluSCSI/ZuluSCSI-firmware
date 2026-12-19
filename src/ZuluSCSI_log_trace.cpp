@@ -50,6 +50,7 @@ static const char *getCommandName(uint8_t cmd)
         case 0x0A: return "Write6";
         case 0x0B: return "Seek6";
         case 0x0C: return "Xebec InitializeDriveCharacteristics";
+        case 0x0D: return "Iomega Jaz command 0D";
         case 0x0F: return "Xebec WriteSectorBuffer";
         case 0x10: return "WriteFilemarks";
         case 0x11: return "Space";
@@ -123,6 +124,7 @@ static const char *getCommandName(uint8_t cmd)
         case 0xD9: return "Vendor 0xD9 Command (Toolbox list devices/Apple)";
         case 0xDA: return "Vendor 0xDA Command (Toolbox count CDs)";
         case 0xE0: return "Xebec RAM Diagnostic";
+        case 0xE3: return "Iomega Jaz command E3 (set protection)";
         case 0xE4: return "Xebec Drive Diagnostic";
         case 0xE8: return "AS400 Skip Read(10)";
         case 0xEA: return "AS400 Skip Write(10)";
