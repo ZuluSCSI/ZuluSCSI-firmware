@@ -110,6 +110,10 @@ struct { int state = DISK_PRESENT | DISK_INITIALISED; } blockDev;
 
 bool scsiDiskTypeIsRemovable(S2S_CFG_TYPE type) { return type != S2S_CFG_FIXED; }
 
+// Iomega Jaz protection state, which is reset on eject
+struct jaz_protection_t { bool unlocked = false; bool readSession = false; };
+static jaz_protection_t g_jazProtection[8];
+#define jazProt(img) (g_jazProtection[(img).scsiId & S2S_CFG_TARGET_ID_BITS])
 int next_switches = 0;
 int rewinds = 0;
 template<typename... T> void dbgmsg(T...) {}
@@ -211,6 +215,16 @@ static void testTape() {
 }
 
 static void testRemovable() {
+    // A lifted Jaz protection is valid until eject only.
+    image_config_t jaz;
+    jaz.scsiId = 6;
+    jaz.deviceType = S2S_CFG_REMOVABLE;
+    jaz.file.open = true;
+    jazProt(jaz).unlocked = true;
+    jazProt(jaz).readSession = true;
+    doPerformEject(jaz);
+    assert(jaz.ejected && !jazProt(jaz).unlocked && !jazProt(jaz).readSession);
+
     // Default removable: eject advances to the next image.
     image_config_t removable;
     removable.scsiId = 2;
