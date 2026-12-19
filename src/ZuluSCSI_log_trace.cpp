@@ -241,7 +241,8 @@ void scsiLogPhaseChange(int new_phase)
             dbgmsg("---- Total IN: ", g_InByteCount, " OUT: ", g_OutByteCount, " CHECKSUM: ", (int)g_DataChecksum);
         }
         // log Xebec vendor command
-        if (old_phase == DATA_OUT && scsiDev.cdb[0] == 0x0C && g_OutByteCount == 8)
+        if (old_phase == DATA_OUT && scsiDev.cdb[0] == 0x0C && g_OutByteCount == 8 &&
+            !S2S_CFG_IS_JAZ(scsiDev.target->cfg->deviceType))
         {
             int cylinders = ((uint16_t)scsiDev.data[0] << 8) + scsiDev.data[1];
             int heads = scsiDev.data[2];

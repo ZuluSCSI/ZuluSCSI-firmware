@@ -44,6 +44,25 @@ static void doXebecInitializeDriveCharacteristics()
 	}
 }
 
+static void doJazSetProtection()
+{
+	// A real Jaz 1GB answers a wrong password with ILLEGAL REQUEST, INVALID FIELD IN
+	// PARAMETER LIST (measured). The other errors are guesses.
+	int result = scsiDiskJazSetProtection(scsiDev.cdb[1], scsiDev.data, scsiDev.cdb[4]);
+	if (result == 0)
+	{
+		scsiDev.status = GOOD;
+		scsiDev.phase = STATUS;
+	}
+	else
+	{
+		scsiDev.status = CHECK_CONDITION;
+		scsiDev.target->sense.code = ILLEGAL_REQUEST;
+		scsiDev.target->sense.asc = result == 1 ? INVALID_FIELD_IN_PARAMETER_LIST : INVALID_FIELD_IN_CDB;
+		scsiDev.phase = STATUS;
+	}
+}
+
 int scsiVendorCommand()
 {
 	int commandHandled = 1;
@@ -70,8 +89,8 @@ int scsiVendorCommand()
 			0x02, 0x46, 0x00, 0x02, 0x00, 0x00, 0x1F, 0xE8, 0x29, 0x00, 0x00, 0x02, 0x00, 0xFF, 0xFF, 0x00,
 			// byte 21 (low nibble): protection state as the Iomega driver 5.1
 			// decodes it: 0 none, 2 write protected, 3 write protected with
-			// password, 5 read/write protected, 10/11/13 = unprotected until
-			// eject. Only 0 is emulated so far.
+			// password, 5 read/write protected, 10/11/13 = protection lifted
+			// until eject. Filled in below from the state set by command 0C.
 			0x00, 0xFF, 0xFF, 0x00, 0x00, 0x00,
 			// 22..39: serial number (a made-up value, not the one of a real drive)
 			'Z', 'U', 'L', 'U', 'S', 'C', 'S', 'I', '0', '0', '0', '0', '0', '0', '0', '0', '0', '1',
@@ -130,6 +149,7 @@ int scsiVendorCommand()
 				scsiDev.data[8] = lastLba & 0xFF;
 				const char *serial = scsiDiskJazSerial();
 				if (serial[0] != 0) memcpy(&scsiDev.data[22], serial, 18);
+				scsiDev.data[21] = (scsiDev.data[21] & 0xF0) | (scsiDiskJazProtectionState() & 0x0F);
 				scsiDev.data[67] = (uint8_t)(((100 - formatLife) * 255 + 50) / 100);
 				scsiDev.data[68] = spare >> 8;
 				scsiDev.data[69] = spare & 0xFF;
@@ -146,8 +166,29 @@ int scsiVendorCommand()
 	}
 	else if (command == 0x0C && S2S_CFG_IS_JAZ(scsiDev.target->cfg->deviceType))
 	{
-		// Sent by the Iomega Tools for "Erase Disk" without surface verify.
-		// What the real drive does here is not known, it is only accepted.
+		// Set protection, as sent by the Iomega driver 5.1 (read from the driver
+		// code, not measured on a real drive): byte 1 = requested state (0 none,
+		// 2 write protected, 3 write protected with password, 5 read/write
+		// protected with password, 8 lift the protection until eject), byte 4 =
+		// length of the password, which follows as data out.
+		uint8_t length = scsiDev.cdb[4];
+		if (length > 32)
+		{
+			scsiDev.status = CHECK_CONDITION;
+			scsiDev.target->sense.code = ILLEGAL_REQUEST;
+			scsiDev.target->sense.asc = INVALID_FIELD_IN_CDB;
+			scsiDev.phase = STATUS;
+		}
+		else if (length > 0)
+		{
+			scsiDev.dataLen = length;
+			scsiDev.phase = DATA_OUT;
+			scsiDev.postDataOutHook = doJazSetProtection;
+		}
+		else
+		{
+			doJazSetProtection();
+		}
 	}
 	// iomega sense command
 	else if (command == 0x06 && scsiDev.target->cfg->deviceType == S2S_CFG_ZIP100)

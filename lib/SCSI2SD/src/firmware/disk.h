@@ -66,6 +66,8 @@ int scsiDiskIsMediumPresent();
 // Iomega Jaz: serial number of the loaded disk, 18 characters
 const char *scsiDiskJazSerial();
 int scsiDiskJazFormatLife();
+int scsiDiskJazProtectionState();
+int scsiDiskJazSetProtection(uint8_t target, const uint8_t *password, int len);
 int scsiDiskJazDiskLife();
 
 #endif
