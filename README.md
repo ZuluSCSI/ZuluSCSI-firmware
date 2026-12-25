@@ -43,6 +43,7 @@ The media type can also be set in `zuluscsi.ini`, or directly by the file name o
 | `RE`   | Generic removable | 512 | |
 | `TP`   | Sequential / tape | 512 | |
 | `ZP`   | Iomega Zip 100 | 512 | Image should be exactly 100,663,296 bytes |
+| `JZ`   | Iomega Jaz 2GB | 512 | Image should be exactly 2,004,787,200 bytes (3,915,600 sectors) or the size of a Jaz 1GB disk (1,070,617,600 bytes), which a Jaz 2GB drive also reads |
 | `NE`   | DaynaPORT network | — | Network-capable hardware only |
 | `AM`   | Amiga WiFi network | — | Network-capable hardware only |
 | `SN`   | PCM audio stream | — | Builds with audio streaming enabled only |
@@ -165,9 +166,9 @@ cycled through with the eject button or the Control Board browser.
 
 A directory in the scan root named with a type prefix and ID is picked up automatically:
 
-    CD0/  RE0/  MO0/  TP0/  FD0/  ZP0/    ... through ID F
+    CD0/  RE0/  MO0/  TP0/  FD0/  ZP0/  JZ0/    ... through ID F
 
-and the `n` forms `CDn/`, `REn/`, `MOn/`, `TPn/`, `FDn/`, `ZPn/` bind to the
+and the `n` forms `CDn/`, `REn/`, `MOn/`, `TPn/`, `FDn/`, `ZPn/`, `JZn/` bind to the
 dynamic SCA ID.
 
 This can be overridden per device in `zuluscsi.ini`:
@@ -221,6 +222,8 @@ If you need to use image files larger than 4GB, you _must_ use an exFAT-formatte
 
 ZuluSCSI firmware can create image files itself. To do this, create an empty text file with filename beginning with `Create`, such as `Create 1024M HD40.txt`.
 The file will be created next time the SD card is inserted, and the status LED will flash rapidly while image file generation is in progress, the status of which can also be monitored in real-time via USB serial console.
+
+For Iomega Jaz disks, `Create 2048M JZ40.txt` creates the image `JZ40.bin` of a Jaz 2GB disk (2004787200 bytes) and `Create 1024M JZ40.txt` the image of a Jaz 1GB disk (1070617600 bytes), which a Jaz 2GB drive also reads. The size of a Jaz disk is fixed: a requested size of up to 1536 MB creates a 1GB disk, a larger one a 2GB disk. Every Jaz disk has its own serial number, which the Iomega Tools show in "Disk Information". It is written into the last sector of the image when the image is created, or when an image without a serial number is used for the first time, so it stays with the image file when it is copied or renamed. Do not copy the same Jaz image file to use it as a second disk: the copy has the same serial number.
 
 For AS/400 `AS400_DiskProfile=` SCSI IDs (see below), a correctly-sized image is created automatically the same way, with no `Create*.txt` file needed — the size comes from the profile's own captured capacity.
 
@@ -524,7 +527,7 @@ Clicking `eject` asks before ejecting a removable device: an `Eject?` menu with 
 
 ![Insert? on 128x64](screenshots/control_board/insert-menu-128x64.png) ![Insert? on 128x32](screenshots/control_board/insert-menu-128x32.png)
 
-At startup the control board shows the Device screen for the first removable device (CD-ROM, MO, floppy, Zip, removable or tape), or the SCSI Map when there are none. When the SD card is removed or inserted, a message is displayed and then it goes back to that screen.
+At startup the control board shows the Device screen for the first removable device (CD-ROM, MO, floppy, Zip, Jaz, removable or tape), or the SCSI Map when there are none. When the SD card is removed or inserted, a message is displayed and then it goes back to that screen.
 
 Menus
 -----
@@ -548,7 +551,7 @@ Clicking the `rotary button` will display info about the selected device:
 ![Device screen on 128x64](screenshots/control_board/device-128x64.png) ![Device screen on 128x32](screenshots/control_board/device-128x32.png)
 
 The following is on the screen:
-- On a 128x64 display, the title `Device n - type` with the SCSI ID and a short device type (`HDD`, `CD`, `FDD`, `MO`, `ZIP`, `REM`, `TAPE`, `WiFi`, `AmigaWiFi` or `AUDIO`), and the ROM drive and raw icons
+- On a 128x64 display, the title `Device n - type` with the SCSI ID and a short device type (`HDD`, `CD`, `FDD`, `MO`, `ZIP`, `JAZ`, `REM`, `TAPE`, `WiFi`, `AmigaWiFi` or `AUDIO`), and the ROM drive and raw icons
 - The file name in double size text, and again in normal size text on the next line, which has room for more of it. Both lines start at the same character. If the name is too long for the double size line, both lines move along together a character at a time and the name comes round in a loop, with a gap between its end and its start. On a 128x32 display the double size line has the device's SCSI ID and icon in the gap.
 - `[Ejected]` when the media is ejected, `BinCue` for a bin/cue image
 - An inverted `DBG` at the start of the normal size line of the name when debug logging is on
