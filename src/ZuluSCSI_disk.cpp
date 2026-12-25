@@ -3024,8 +3024,10 @@ int scsiDiskJazProtectionState()
 {
     image_config_t &img = *(image_config_t*)scsiDev.target->cfg;
     jaz_protection_t &p = jazProt(img);
-    // 8 is added while the protection is lifted until eject (10, 11, 13)
-    return p.state + ((p.state != 0 && p.unlocked) ? 8 : 0);
+    // 8 is added while the protection is lifted until eject (10, 11, 13). A
+    // real Jaz 2GB also accepts the lift command without protection and then
+    // reports 8 (measured).
+    return p.state + (p.unlocked ? 8 : 0);
 }
 
 // Handles the Jaz command 0C (set protection). target is the requested state
@@ -3068,7 +3070,6 @@ int scsiDiskJazSetProtection(uint8_t target, const uint8_t *password, int len)
         result = 0;
         break;
     case 8:
-        if (p.state == 0) return 2;
         p.unlocked = true;
         return 0;
     }
