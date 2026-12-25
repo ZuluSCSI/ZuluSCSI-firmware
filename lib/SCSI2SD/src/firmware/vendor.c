@@ -71,8 +71,8 @@ int scsiVendorCommand()
 
 	// iomega sense command of the Jaz. Responses were captured from a real
 	// Jaz 1GB (J.83) with and without a cartridge, and from a Jaz 2GB (E.17)
-	// without a cartridge. The data of a Jaz 2GB with a cartridge is assumed to
-	// have the layout of the Jaz 1GB, only the size of the medium is different.
+	// without a cartridge and with a 1GB and a 2GB cartridge. The data of a 1GB
+	// cartridge is the same in both drives, a 2GB cartridge has its own layout.
 	if (command == 0x06 && S2S_CFG_IS_JAZ(scsiDev.target->cfg->deviceType))
 	{
 		static const uint8_t jazSense1[0x60] =
@@ -102,16 +102,40 @@ int scsiVendorCommand()
 			// spare blocks, filled in below. The values are taken from a real drive.
 			0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x11
 		};
+		// Answers for a 2GB cartridge, captured from a real Jaz 2GB (E.17) drive.
+		static const uint8_t jazSense1_2GB[0x60] =
+		{
+			0x01, 0x5E, 0x02, 0x00, 0x00, 0x07, 0x00, 0x00, 0x1B, 0xFA, 0x00, 0x00, 0x1B, 0x73, 0x60, 0x03,
+			0x07, 0x00, 0x20, 0x00, 0x00, 0x00, 0x00, 0x06, 0x00, 0xAB, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+			0x00, 0x01, 0x0F, 0x18, 0x05, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+			0x00, 0x00, 0x1A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00,
+			0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00,
+			0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x5F, 0xDD, 0x5F, 0xD5, 0x09, 0xEB, 0x09, 0xE9
+		};
+		static const uint8_t jazSense2Medium2GB[0x48] =
+		{
+			0x02, 0x46, 0x00, 0x02, 0x00, 0x00, 0x3B, 0xBF, 0x4F, 0x00, 0x00, 0x02, 0x00, 0x5F, 0xD5, 0x00,
+			0x00, 0xFF, 0xFF, 0x00, 0x00, 0x00,
+			// 22..39: serial number (filled in below)
+			'Z', 'U', 'L', 'U', 'S', 'C', 'S', 'I', '0', '0', '0', '0', '0', '0', '0', '0', '0', '1',
+			'J', 'A', 'Z', '2', ' ', ' ', ' ',
+			'I', 'O', 'M', '0', '3', '0', '0', 'E',
+			'v', '1', '7', ' ', ' ', ' ', ' ',
+			0x01, 0x00,
+			0x00, 0x00, 0x00, 0x00, 0x09, 0xE9, 0x00, 0x12
+		};
 		static const uint8_t jazSense2NoMedium[0x48] = {0x02, 0x46, 0x00, 0x04};
 
 		int subcommand = scsiDev.cdb[2];
 		uint8_t alloc_length = scsiDev.cdb[4];
 		int mediumPresent = scsiDiskIsMediumPresent();
+		// 3915600 blocks for a 2GB cartridge, 2091050 for a 1GB cartridge
+		int is2GBMedium = scsiDev.target->cfg->scsiSectors > 3000000;
 
 		if (subcommand == 0x1 && mediumPresent)
 		{
 			scsiDev.dataLen = alloc_length < sizeof(jazSense1) ? alloc_length : sizeof(jazSense1);
-			memcpy(scsiDev.data, jazSense1, scsiDev.dataLen);
+			memcpy(scsiDev.data, is2GBMedium ? jazSense1_2GB : jazSense1, scsiDev.dataLen);
 			scsiDev.phase = DATA_IN;
 		}
 		else if (subcommand == 0x1)
@@ -124,7 +148,7 @@ int scsiVendorCommand()
 		}
 		else if (subcommand == 0x2)
 		{
-			const uint8_t *src = mediumPresent ? jazSense2Medium : jazSense2NoMedium;
+			const uint8_t *src = mediumPresent ? (is2GBMedium ? jazSense2Medium2GB : jazSense2Medium) : jazSense2NoMedium;
 			scsiDev.dataLen = alloc_length < sizeof(jazSense2Medium) ? alloc_length : sizeof(jazSense2Medium);
 			memcpy(scsiDev.data, src, sizeof(jazSense2Medium));
 			if (mediumPresent)
@@ -167,7 +191,7 @@ int scsiVendorCommand()
 	else if (command == 0x0C && S2S_CFG_IS_JAZ(scsiDev.target->cfg->deviceType))
 	{
 		// Set protection, as sent by the Iomega driver 5.1 (read from the driver
-		// code, not measured on a real drive): byte 1 = requested state (0 none,
+		// code, the answers were measured on a real drive): byte 1 = requested state (0 none,
 		// 2 write protected, 3 write protected with password, 5 read/write
 		// protected with password, 8 lift the protection until eject), byte 4 =
 		// length of the password, which follows as data out.
