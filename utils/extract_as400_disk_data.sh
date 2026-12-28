@@ -274,6 +274,32 @@ for pc in "${PAGE_CODES[@]}"; do
     fi
 done
 
+# ===== 3a. VPD page 0x03 --- probe it even if the drive does not list it =====
+# OS/400's disk driver asks for this page (drive firmware load id + level)
+# directly, without consulting page 0x00 first. A drive can answer it without
+# listing it, and a profile that lacks it makes the host retry forever and
+# never bring the unit up (observed: A600 5090 on a 9401-150). So a missing
+# page 0x03 must never go unnoticed.
+VPD03_STATE="absent"
+for pc in ${CAPTURED_VPD_PAGES[@]+"${CAPTURED_VPD_PAGES[@]}"}; do
+    [ "$pc" = "03" ] && VPD03_STATE="listed"
+done
+if [ "$VPD03_STATE" = "absent" ]; then
+    info "VPD page 0x03 is not in the drive's page list; probing it anyway..."
+    VPD03_FILE="$SCRATCHDIR/vpd_03.bin"
+    if sg_vpd --raw --page=0x03 "$DEV" > "$VPD03_FILE" 2>/dev/null \
+       && [ "$(wc -c < "$VPD03_FILE" | tr -d ' ')" -ge 4 ] \
+       && [ "$(xxd -p -s 1 -l 1 "$VPD03_FILE")" = "03" ]; then
+        VPD03_STATE="unlisted-but-answered"
+        CAPTURED_VPD_PAGES+=("03")
+        warn "VPD page 0x03 is NOT in the drive's page list, but the drive answers it. Captured."
+    else
+        warn "VPD page 0x03 is not provided by this drive (not listed, probe rejected)."
+        warn "A profile without it keeps OS/400 from bringing the disk up. Copy the VPD03 line"
+        warn "from a profile of the same drive model, keeping this drive's own serial (VPD80)."
+    fi
+fi
+
 # ===== 3b. Auto-derive the section label, if not given explicitly ===========
 # VPD page 0x01 on these drives carries a 12-byte FRU/part-number field at
 # offset 5 (byte 0: peripheral qualifier/type, byte 1: 0x01 page code, bytes
@@ -417,6 +443,18 @@ if [ ${#CAPTURED_VPD_PAGES[@]} -gt 0 ]; then
 else
     echo "; no VPD pages captured" >> "$SECTION_BODY"
 fi
+case "$VPD03_STATE" in
+    absent)
+        {
+            echo "; WARNING: this drive provides no VPD page 0x03. OS/400 asks for it and"
+            echo "; will not bring the disk up without it. Add a VPD03 line taken from a"
+            echo "; profile of the same drive model; keep this drive's own serial (VPD80)."
+        } >> "$SECTION_BODY"
+        ;;
+    unlisted-but-answered)
+        echo "; NOTE: VPD page 0x03 is not in this drive's page list (VPD00) but the drive answers it." >> "$SECTION_BODY"
+        ;;
+esac
 
 {
     echo ""
@@ -458,6 +496,10 @@ echo "=== Summary ===" >&2
 echo "Vendor/Product/Revision: '$VENDOR' / '$PRODUCT' / '$REVISION'" >&2
 echo "Capacity: $SECTORS sectors x $BLOCKSIZE bytes = $((SECTORS * BLOCKSIZE)) bytes" >&2
 echo "VPD pages captured: ${#CAPTURED_VPD_PAGES[@]}" >&2
+case "$VPD03_STATE" in
+    absent) echo "  ! VPD page 0x03: MISSING --- add one by hand before using this profile (see comment in the section)." >&2 ;;
+    unlisted-but-answered) echo "VPD page 0x03: captured although the drive does not list it" >&2 ;;
+esac
 echo "MODE SENSE 0x3F: $MS_SIZE bytes" >&2
 echo "LOG SENSE pages: 0x00=${LS00_SIZE}B 0x30=${LS30_SIZE}B 0x31=${LS31_SIZE}B" >&2
 echo "" >&2
