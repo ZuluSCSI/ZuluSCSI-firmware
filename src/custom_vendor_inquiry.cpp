@@ -439,6 +439,18 @@ void parseCustomInquiryData(uint8_t scsiId, S2S_CFG_TYPE type)
 
                 logmsg("---- Bound AS/400 disk profile '", tmp, "' to SCSI ID ", (int)scsiId,
                        " (BlockSize=", (int)blockSize, " Sectors=", (int)sectors, ")");
+
+                // OS/400 asks every disk for VPD page 0x03 (drive firmware
+                // load id and level) and does not bring the unit up while it
+                // gets an error: it retries forever, typically ending in an
+                // A600 5090 IPL stall. A profile captured from a drive that
+                // does not list the page therefore cannot work as it is.
+                if (type == S2S_CFG_FIXED && !zpdbHasVPD(scsiId, 0x03))
+                {
+                    logmsg("---- ERROR: AS/400 disk profile ", tmp, " (SCSI ID ", (int)scsiId,
+                           ") has no VPD03 page; OS/400 will not bring this disk up."
+                           " Add a VPD03 line from a profile of the same drive model.");
+                }
             }
             else
             {
