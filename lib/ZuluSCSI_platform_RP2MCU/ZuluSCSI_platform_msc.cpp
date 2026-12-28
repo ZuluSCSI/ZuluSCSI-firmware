@@ -35,6 +35,9 @@
 #include <device/usbd.h>
 #include <class/msc/msc.h>
 #include <class/msc/msc_device.h>
+// The core only has empty stubs of the TinyUSB mass storage driver. This header
+// makes PlatformIO link the tusb-msc library, which has the real one.
+#include <tusb-msc.h>
 #include <USB.h>
 #include <pico/mutex.h>
 
