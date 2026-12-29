@@ -1004,7 +1004,7 @@ bool scsiDiskOpenHDDImage(int target_idx, const char *filename, int scsi_lun, in
                     {
                         logmsg("---- Unknown JazDrive value '", jazDrive, "', use 1GB or 2GB. Choosing the drive by the image size");
                     }
-                    jazModel = (jazSize > 1536ULL * 1024 * 1024) ? 2 : 1;
+                    jazModel = (jazSize > JAZ_1GB_DISK_MAX_SIZE) ? 2 : 1;
                 }
                 // The identity strings were made with the default (2GB) model
                 // before the model was known, build them again.
@@ -1015,9 +1015,27 @@ bool scsiDiskOpenHDDImage(int target_idx, const char *filename, int scsi_lun, in
                 memcpy(img.revision, jazDev->revision, sizeof(img.revision));
             }
             logmsg("---- Jaz drive model: Jaz ", jazModel == 1 ? "1GB" : "2GB");
-            if (jazModel == 1 && jazSize > JAZ1GB_DISK_SIZE)
+            if (jazModel == 1 && jazSize > JAZ_1GB_DISK_MAX_SIZE)
             {
-                logmsg("---- WARNING: a real Jaz 1GB drive cannot read a 2GB disk, set JazDrive = 2GB or use 1GB images");
+                // A 2GB cartridge has other outer dimensions and does not fit into
+                // a Jaz 1GB drive at all. Ignore the image and load the next one.
+                static int jazSkipDepth = 0;
+                static char jazSkipFirst[MAX_FILE_PATH]; // first ignored image, to stop after a full round
+                logmsg("---- Jaz 1GB drive: ignoring ", filename, ", a 2GB disk does not fit into this drive (set JazDrive = 2GB to use it)");
+                img.file.getFilename(img.current_image, sizeof(img.current_image));
+                img.file.close();
+                if (jazSkipDepth == 0) strncpy(jazSkipFirst, img.current_image, sizeof(jazSkipFirst));
+                char jazNext[MAX_FILE_PATH];
+                if (jazSkipDepth < 32 && scsiDiskGetNextImageName(img, jazNext, sizeof(jazNext)) &&
+                    strcmp(jazNext, img.current_image) != 0 && strcmp(jazNext, jazSkipFirst) != 0)
+                {
+                    jazSkipDepth++;
+                    bool jazStatus = scsiDiskOpenHDDImage(target_idx, jazNext, scsi_lun, blocksize, type, use_prefix);
+                    jazSkipDepth--;
+                    return jazStatus;
+                }
+                logmsg("---- No other image found for the Jaz 1GB drive on SCSI ID ", target_idx);
+                return false;
             }
 
             // Remaining life of the format and of the medium, shown by the

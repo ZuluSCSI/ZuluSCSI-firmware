@@ -201,6 +201,8 @@
 // Jaz 2GB disk media size: 3915600 sectors of 512 bytes (READ CAPACITY of a
 // Jaz 2GB reports the last block 0x3BBF4F). A Jaz 2GB drive also reads 1GB disks.
 #define JAZ2GB_DISK_SIZE    2004787200 // bytes
+// Images up to this size are Jaz 1GB disks, larger ones Jaz 2GB disks
+#define JAZ_1GB_DISK_MAX_SIZE (1536ULL * 1024 * 1024)
 
 #define TAPE_DEFAULT_NAME  "tape.000"
 

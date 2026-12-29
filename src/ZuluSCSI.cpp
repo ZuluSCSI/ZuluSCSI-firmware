@@ -691,7 +691,7 @@ bool createImage(const char *cmd_filename, char imgname[MAX_FILE_PATH + 1])
 
   // Iomega Jaz disks have a fixed size
   bool is_jaz = (tolower(imgname[0]) == 'j' && tolower(imgname[1]) == 'z');
-  uint64_t jaz_size = (size <= 1536ULL * 1024 * 1024) ? JAZ1GB_DISK_SIZE : JAZ2GB_DISK_SIZE;
+  uint64_t jaz_size = (size <= JAZ_1GB_DISK_MAX_SIZE) ? JAZ1GB_DISK_SIZE : JAZ2GB_DISK_SIZE;
   if (is_jaz && size != jaz_size)
   {
     // The sizes are logged in KiB, 2 GiB and more do not fit into an int in bytes

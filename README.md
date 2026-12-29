@@ -43,7 +43,7 @@ The media type can also be set in `zuluscsi.ini`, or directly by the file name o
 | `RE`   | Generic removable | 512 | |
 | `TP`   | Sequential / tape | 512 | |
 | `ZP`   | Iomega Zip 100 | 512 | Image should be exactly 100,663,296 bytes |
-| `JZ`   | Iomega Jaz | 512 | Image should be exactly 1,070,617,600 bytes (Jaz 1GB disk) or 2,004,787,200 bytes (3,915,600 sectors, Jaz 2GB disk). The drive model (Jaz 1GB or Jaz 2GB) is chosen by `JazDrive` in zuluscsi.ini or by the size of the first image, and stays until the next reboot |
+| `JZ`   | Iomega Jaz | 512 | Image should be exactly 1,070,617,600 bytes (Jaz 1GB disk) or 2,004,787,200 bytes (3,915,600 sectors, Jaz 2GB disk). The drive model (Jaz 1GB or Jaz 2GB) is chosen by `JazDrive` in zuluscsi.ini or by the size of the first image, and stays until the next reboot. A Jaz 1GB drive does not take 2GB images: they are ignored (message in the log) and the next image is loaded |
 | `NE`   | DaynaPORT network | — | Network-capable hardware only |
 | `AM`   | Amiga WiFi network | — | Network-capable hardware only |
 | `SN`   | PCM audio stream | — | Builds with audio streaming enabled only |
