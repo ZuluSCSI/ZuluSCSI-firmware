@@ -43,7 +43,7 @@ The media type can also be set in `zuluscsi.ini`, or directly by the file name o
 | `RE`   | Generic removable | 512 | |
 | `TP`   | Sequential / tape | 512 | |
 | `ZP`   | Iomega Zip 100 | 512 | Image should be exactly 100,663,296 bytes |
-| `JZ`   | Iomega Jaz 2GB | 512 | Image should be exactly 2,004,787,200 bytes (3,915,600 sectors) or the size of a Jaz 1GB disk (1,070,617,600 bytes), which a Jaz 2GB drive also reads |
+| `JZ`   | Iomega Jaz | 512 | Image should be exactly 1,070,617,600 bytes (Jaz 1GB disk) or 2,004,787,200 bytes (3,915,600 sectors, Jaz 2GB disk). The drive model (Jaz 1GB or Jaz 2GB) is chosen by `JazDrive` in zuluscsi.ini or by the size of the first image, and stays until the next reboot |
 | `NE`   | DaynaPORT network | — | Network-capable hardware only |
 | `AM`   | Amiga WiFi network | — | Network-capable hardware only |
 | `SN`   | PCM audio stream | — | Builds with audio streaming enabled only |
@@ -223,7 +223,7 @@ If you need to use image files larger than 4GB, you _must_ use an exFAT-formatte
 ZuluSCSI firmware can create image files itself. To do this, create an empty text file with filename beginning with `Create`, such as `Create 1024M HD40.txt`.
 The file will be created next time the SD card is inserted, and the status LED will flash rapidly while image file generation is in progress, the status of which can also be monitored in real-time via USB serial console.
 
-For Iomega Jaz disks, `Create 2048M JZ40.txt` creates the image `JZ40.bin` of a Jaz 2GB disk (2004787200 bytes) and `Create 1024M JZ40.txt` the image of a Jaz 1GB disk (1070617600 bytes), which a Jaz 2GB drive also reads. The size of a Jaz disk is fixed: a requested size of up to 1536 MB creates a 1GB disk, a larger one a 2GB disk. Every Jaz disk has its own serial number, which the Iomega Tools show in "Disk Information". It is written into the last sector of the image when the image is created, or when an image without a serial number is used for the first time, so it stays with the image file when it is copied or renamed. Do not copy the same Jaz image file to use it as a second disk: the copy has the same serial number.
+For Iomega Jaz disks, `Create 2048M JZ40.txt` creates the image `JZ40.bin` of a Jaz 2GB disk (2004787200 bytes) and `Create 1024M JZ40.txt` the image of a Jaz 1GB disk (1070617600 bytes). The size of a Jaz disk is fixed: a requested size of up to 1536 MB creates a 1GB disk, a larger one a 2GB disk. Every Jaz disk has its own serial number, which the Iomega Tools show in "Disk Information". It is written into the last sector of the image when the image is created, or when an image without a serial number is used for the first time, so it stays with the image file when it is copied or renamed. Do not copy the same Jaz image file to use it as a second disk: the copy has the same serial number.
 
 For AS/400 `AS400_DiskProfile=` SCSI IDs (see below), a correctly-sized image is created automatically the same way, with no `Create*.txt` file needed — the size comes from the profile's own captured capacity.
 

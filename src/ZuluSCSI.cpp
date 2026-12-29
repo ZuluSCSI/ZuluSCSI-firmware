@@ -1393,7 +1393,7 @@ bool findHDDImages()
         if (is_re) type = S2S_CFG_REMOVABLE;
         if (is_tp) type = S2S_CFG_SEQUENTIAL;
         if (is_zp) type = S2S_CFG_ZIP100;
-        if (is_jz) type = S2S_CFG_JAZ2GB;
+        if (is_jz) type = S2S_CFG_JAZ;
 #ifdef ENABLE_AUDIO_STREAM
         if (is_sn) type = S2S_CFG_AUDIO;
 #endif // ENABLE_AUDIO_STREAM

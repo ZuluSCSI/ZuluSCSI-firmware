@@ -316,14 +316,15 @@ static const uint8_t IomegaZip100VendorPage[] =
 // Mode pages of a real Iomega Jaz 1GB (rev J.83), captured with FWB Hard Disk
 // Toolkit ("Drive Saved Parameters"). The PS bit (0x80) is set in the page code
 // of the savable pages exactly like on the real drive.
-// Jaz 2GB (E.17): drive sleep time 15 minutes, read from a real drive (a
-// Jaz 1GB (J.83) uses 30 minutes, the changeable values are the same).
+// Drive sleep time (second byte, in minutes) read from real drives: 30 minutes
+// for a Jaz 1GB (J.83), 15 minutes for a Jaz 2GB (E.17). The changeable
+// values are the same.
+static const uint8_t IomegaJaz1GBVendorPageDefault[4] = {0x04, 0x1E, 0x00, 0x05};
 static const uint8_t IomegaJaz2GBVendorPageDefault[4] = {0x04, 0x0F, 0x00, 0x05};
 
-const uint8_t *scsiJazVendorPageDefault(int deviceType)
+const uint8_t *scsiJazVendorPageDefault(int scsiId)
 {
-	(void)deviceType;
-	return IomegaJaz2GBVendorPageDefault;
+	return scsiDiskJazModelFor(scsiId) == 1 ? IomegaJaz1GBVendorPageDefault : IomegaJaz2GBVendorPageDefault;
 }
 
 static const uint8_t IomegaJazReadWriteErrorRecoveryPage[] =
@@ -428,7 +429,7 @@ static int modeSenseJazPages(int pc, int idx, int pageCode)
 		}
 		else if (pc == 0x02)
 		{
-			memcpy(&scsiDev.data[idx + 2], scsiJazVendorPageDefault(scsiDev.target->cfg->deviceType), 4);
+			memcpy(&scsiDev.data[idx + 2], scsiJazVendorPageDefault(scsiDev.target->targetId), 4);
 		}
 		else
 		{
@@ -515,7 +516,7 @@ static void doModeSense(int sixByteCmd, int dbd, int pc, int pageCode, int alloc
 	uint8_t density = 0;
 	switch (scsiDev.target->cfg->deviceType)
 	{
-	case S2S_CFG_JAZ2GB:
+	case S2S_CFG_JAZ:
 		mediumType = 0;
 		// A real Jaz reports 0x10 here, plus the Write-Protect bit.
 		deviceSpecificParam =

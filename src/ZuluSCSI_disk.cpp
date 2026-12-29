@@ -269,7 +269,7 @@ bool scsiDiskTypeIsRemovable(S2S_CFG_TYPE type)
   case S2S_CFG_MO:
   case S2S_CFG_FLOPPY_14MB:
   case S2S_CFG_ZIP100:
-  case S2S_CFG_JAZ2GB:
+  case S2S_CFG_JAZ:
   case S2S_CFG_REMOVABLE:
   case S2S_CFG_SEQUENTIAL:
     return true;
@@ -305,6 +305,19 @@ struct jaz_protection_t
 };
 static jaz_protection_t g_jazProtection[S2S_MAX_TARGETS];
 #define jazProt(img) (g_jazProtection[(img).scsiId & S2S_CFG_TARGET_ID_BITS])
+
+// Drive model of an Iomega Jaz target: 0 = not decided yet, 1 = Jaz 1GB (J.83),
+// 2 = Jaz 2GB (E.17). Like the hardware of a real drive it is fixed after the
+// first image was loaded and stays until the next reboot, so a folder with
+// images of different sizes does not change the drive.
+static uint8_t g_jazModel[S2S_MAX_TARGETS];
+
+extern "C"
+int scsiDiskJazModelFor(int scsiId)
+{
+    int model = g_jazModel[scsiId & S2S_CFG_TARGET_ID_BITS];
+    return model == 0 ? 2 : model; // the 2GB drive reads both disk sizes
+}
 
 // The protection is saved in the serial number sector (the last sector of the image)
 // after the serial: byte 34 = state, 35 = password length, 36..67 = password. An
@@ -961,10 +974,9 @@ bool scsiDiskOpenHDDImage(int target_idx, const char *filename, int scsi_lun, in
                 logmsg("---- Zip 100 disk (", (int)img.file.size(), " bytes) is not exactly ", ZIP100_DISK_SIZE, " bytes, may not work correctly");
             }
         }
-        else if (type == S2S_CFG_JAZ2GB)
+        else if (type == S2S_CFG_JAZ)
         {
-            // The Jaz 2GB drive also reads the 1GB disks
-            logmsg("---- Configuration as Iomega Jaz 2GB");
+            logmsg("---- Configuration as Iomega Jaz");
             img.setDeviceType(type);
             uint64_t jazSize = img.file.size();
             if (jazSize != JAZ1GB_DISK_SIZE && jazSize != JAZ2GB_DISK_SIZE)
@@ -972,10 +984,44 @@ bool scsiDiskOpenHDDImage(int target_idx, const char *filename, int scsi_lun, in
                 logmsg("---- Jaz disk (", (int)(jazSize / 1024), " KiB) is neither ", (int)(JAZ1GB_DISK_SIZE / 1024), " nor ", (int)(JAZ2GB_DISK_SIZE / 1024), " KiB, may not work correctly");
             }
 
-            // Remaining life of the format and of the medium, shown by the
-            // Iomega Tools in "Disk Information". A new cartridge is 100 %.
+            // Drive model: Jaz 1GB (Iomega driver 4, System 7.1) or Jaz 2GB (driver
+            // 5 and later, needs System 7.5). JazDrive = 1GB or 2GB in the [SCSIn]
+            // section sets it, otherwise the size of the first image decides:
+            // 1GB image = Jaz 1GB drive, 2GB image = Jaz 2GB drive. The model is
+            // then kept until the next reboot.
             char jazSection[SCSI_INI_SECTION_SIZE];
             scsiGetIniSection(target_idx, jazSection, sizeof(jazSection));
+            uint8_t &jazModel = g_jazModel[target_idx & S2S_CFG_TARGET_ID_BITS];
+            if (jazModel == 0)
+            {
+                char jazDrive[16] = {};
+                ini_gets(jazSection, "JazDrive", "", jazDrive, sizeof(jazDrive), CONFIGFILE);
+                if (strcasecmp(jazDrive, "1GB") == 0 || strcmp(jazDrive, "1") == 0) jazModel = 1;
+                else if (strcasecmp(jazDrive, "2GB") == 0 || strcmp(jazDrive, "2") == 0) jazModel = 2;
+                else
+                {
+                    if (jazDrive[0] != '\0')
+                    {
+                        logmsg("---- Unknown JazDrive value '", jazDrive, "', use 1GB or 2GB. Choosing the drive by the image size");
+                    }
+                    jazModel = (jazSize > 1536ULL * 1024 * 1024) ? 2 : 1;
+                }
+                // The identity strings were made with the default (2GB) model
+                // before the model was known, build them again.
+                g_scsi_settings.initDevice(target_idx, type, true);
+                scsi_device_settings_t *jazDev = g_scsi_settings.getDevice(target_idx);
+                memcpy(img.vendor, jazDev->vendor, sizeof(img.vendor));
+                memcpy(img.prodId, jazDev->prodId, sizeof(img.prodId));
+                memcpy(img.revision, jazDev->revision, sizeof(img.revision));
+            }
+            logmsg("---- Jaz drive model: Jaz ", jazModel == 1 ? "1GB" : "2GB");
+            if (jazModel == 1 && jazSize > JAZ1GB_DISK_SIZE)
+            {
+                logmsg("---- WARNING: a real Jaz 1GB drive cannot read a 2GB disk, set JazDrive = 2GB or use 1GB images");
+            }
+
+            // Remaining life of the format and of the medium, shown by the
+            // Iomega Tools in "Disk Information". A new cartridge is 100 %.
             long formatLife = ini_getl(jazSection, "JazFormatLife", 100, CONFIGFILE);
             long diskLife = ini_getl(jazSection, "JazDiskLife", 100, CONFIGFILE);
             img.jazFormatLife = formatLife < 0 ? 0 : (formatLife > 100 ? 100 : formatLife);
@@ -1344,7 +1390,7 @@ static void scsiDiskSetConfig(int target_idx)
             scsiDiskCheckDir("TPn", target_idx, &img, S2S_CFG_SEQUENTIAL, "tape");
             scsiDiskCheckDir("FDn", target_idx, &img, S2S_CFG_FLOPPY_14MB, "floppy");
             scsiDiskCheckDir("ZPn", target_idx, &img, S2S_CFG_ZIP100, "Iomega Zip 100");
-            scsiDiskCheckDir("JZn", target_idx, &img, S2S_CFG_JAZ2GB, "Iomega Jaz 2GB");
+            scsiDiskCheckDir("JZn", target_idx, &img, S2S_CFG_JAZ, "Iomega Jaz");
         }
 #endif
         strcpy(tmp, "HD0");
@@ -1377,7 +1423,7 @@ static void scsiDiskSetConfig(int target_idx)
 
         strcpy(tmp, "JZ0");
         tmp[2] = scsiEncodeID(target_idx);
-        scsiDiskCheckDir(tmp, target_idx, &img, S2S_CFG_JAZ2GB, "Iomega Jaz 2GB");
+        scsiDiskCheckDir(tmp, target_idx, &img, S2S_CFG_JAZ, "Iomega Jaz");
 
     }
 

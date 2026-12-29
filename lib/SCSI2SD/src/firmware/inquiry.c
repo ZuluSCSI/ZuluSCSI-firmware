@@ -24,6 +24,7 @@
 
 
 #include "scsi.h"
+#include "disk.h"
 #include "config.h"
 #include "inquiry.h"
 #include <ZuluSCSI_config.h>
@@ -49,6 +50,7 @@ static uint8_t StandardResponse[] =
 // Vendor, Product ID and Revision set by config
 
 
+static const char IomegaJaz1GBFirmwareDate[] = "02/28/97"; // J.83
 static const char IomegaJaz2GBFirmwareDate[] = "08/26/98"; // E.17
 static const char IomegaJazCopyright[] = "(c) Copyright, Iomega Corporation, 1995.";
 #define IOMEGA_JAZ_VENDOR_INQUIRY_SIZE 100 // bytes 36..135
@@ -201,7 +203,7 @@ void s2s_scsiInquiry()
 				case S2S_CFG_FLOPPY_14MB:
 				case S2S_CFG_REMOVABLE:
 				case S2S_CFG_ZIP100:
-				case S2S_CFG_JAZ2GB:
+				case S2S_CFG_JAZ:
 					scsiDev.data[1] |= 0x80; // Removable bit.
 					break;
 
@@ -416,10 +418,11 @@ uint32_t s2s_getStandardInquiry(
 		// Vendor specific part of the INQUIRY data of a real Iomega Jaz (the
 		// layout was captured from a Jaz 1GB rev J.83 with FWB Hard Disk Toolkit,
 		// the Jaz 2GB rev E.17 uses the same layout with the firmware date
-		// 08/26/98): firmware date at byte 36, zeros up to byte 95 and a copyright notice at byte 96.
+		// 08/26/98, the Jaz 1GB has 02/28/97): firmware date at byte 36, zeros up to byte 95 and a copyright notice at byte 96.
 		// The Iomega tools request the first 45 bytes of the INQUIRY data.
 		memset(&out[size], 0, IOMEGA_JAZ_VENDOR_INQUIRY_SIZE);
-		memcpy(&out[size], IomegaJaz2GBFirmwareDate, 8);
+		memcpy(&out[size], scsiDiskJazModelFor(cfg->scsiId & S2S_CFG_TARGET_ID_BITS) == 1 ?
+			IomegaJaz1GBFirmwareDate : IomegaJaz2GBFirmwareDate, 8);
 		memcpy(&out[size + 60], IomegaJazCopyright, sizeof(IomegaJazCopyright) - 1);
 		size += IOMEGA_JAZ_VENDOR_INQUIRY_SIZE;
 		out[4] = 0x83; // 131, total length 136
@@ -456,7 +459,7 @@ uint8_t getDeviceTypeQualifier()
 	case S2S_CFG_FLOPPY_14MB:
 	case S2S_CFG_REMOVABLE:
 	case S2S_CFG_ZIP100:
-	case S2S_CFG_JAZ2GB:
+	case S2S_CFG_JAZ:
 		return 0;
 		break;
 

@@ -174,6 +174,7 @@
 // Default Iomega ZIP drive information
 #define IOMEGA_DRIVEINFO_ZIP100     {"IOMEGA", "ZIP 100", "D.13", ""}
 #define IOMEGA_DRIVEINFO_ZIP250     {"IOMEGA", "ZIP 250", "42.S", ""}
+#define IOMEGA_DRIVEINFO_JAZ1GB     {"iomega", "jaz 1GB", "J.83", ""}
 #define IOMEGA_DRIVEINFO_JAZ2GB     {"iomega", "jaz 2GB", "E.17", ""}
 
 // Default delay for SCSI phases.

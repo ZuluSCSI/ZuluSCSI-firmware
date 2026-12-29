@@ -46,8 +46,8 @@ static const char *deviceTypeName(S2S_CFG_TYPE type)
       return "Network";
     case S2S_CFG_ZIP100:
       return "Zip100";
-    case S2S_CFG_JAZ2GB:
-      return "Jaz2GB";
+    case S2S_CFG_JAZ:
+      return "Jaz";
     default:
       return "Unknown";
   }

@@ -202,7 +202,7 @@ static const char *shortTypeName(S2S_CFG_TYPE type)
       return "MO";
     case S2S_CFG_ZIP100:
       return "ZIP";
-    case S2S_CFG_JAZ2GB:
+    case S2S_CFG_JAZ:
       return "JAZ";
     case S2S_CFG_REMOVABLE:
       return "REM";
