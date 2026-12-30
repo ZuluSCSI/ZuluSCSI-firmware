@@ -27,8 +27,14 @@
 
 #include "control_global.h"
 
+extern SYSTEM_MODE g_systemMode;
+
 void SplashScreen::shortUserPress()
 {
+  if (g_systemMode == SYSTEM_INITIATOR)
+  {
+    return; // the settings are for the emulated devices
+  }
   changeScreen(SCREEN_SETTINGS, -1);
 }
 

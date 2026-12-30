@@ -38,6 +38,7 @@ extern "C" bool controlBoardEEPROMInit() { return false; }
 extern "C" void controlBoardEEPROMPoll() {}
 extern "C" void controlBoardEjectButtonPressed() {}
 
+void UIInitiatorMSCMode() {}
 void UIInitiatorScanning(uint8_t deviceId, uint8_t initiatorId) {}
 void UIInitiatorReadCapOk(uint8_t deviceId, S2S_CFG_TYPE deviceType, uint64_t sectorCount, uint32_t sectorSize) {}
 void UIInitiatorProgress(uint8_t deviceId, uint32_t blockTime, uint32_t sectorsCopied, uint32_t sectorInBatch) {}
