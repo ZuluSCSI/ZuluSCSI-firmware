@@ -79,6 +79,7 @@ typedef enum
     ZULUSCSI_UI_START_SPLASH_VERSION,
     ZULUSCSI_UI_START_SPLASH_SYS_MODE,
     ZULUSCSI_UI_START_INSERT_SD_CARD,
+    ZULUSCSI_UI_START_INITIATOR_MSC, // Initiator is in USB MSC mode, the splash screen stays up
     ZULUSCSI_UI_START_DONE
 } ZULUSCSI_UI_START;
 
@@ -290,9 +291,8 @@ static bool splashScreenPoll()
                         break;
 
                     case SYSTEM_INITIATOR:
-                        _messageBox->setBlockingMode(true);
-                        _messageBox->setText("-- Warning --", "MSC Mode not", "supported yet");
-                        changeScreen(MESSAGE_BOX, SCREEN_ID_NO_PREVIOUS);
+                        _splashScreen->setBannerText("Insert SD Card");
+                        changeScreen(SCREEN_SPLASH, SCREEN_ID_NO_PREVIOUS);
                         g_activeScreen->tick();
                         break;
                 }
@@ -1318,10 +1318,14 @@ void stateChange()
             break;
             
         case SYSTEM_INITIATOR:
-            _messageBox->setBlockingMode(true);
-            _messageBox->setText("-- Warning --", "MSC Mode not", "supported yet");
-            changeScreen(MESSAGE_BOX, SCREEN_ID_NO_PREVIOUS);
-            g_activeScreen->tick();
+            // Without a card the initiator either waits for the next one (chunked imaging) or
+            // enters USB MSC mode, which replaces this banner. With a card, scanning sets the screen.
+            if (!g_sdAvailable)
+            {
+                _splashScreen->setBannerText("Insert SD Card");
+                changeScreen(SCREEN_SPLASH, SCREEN_ID_NO_PREVIOUS);
+                g_activeScreen->tick();
+            }
             break;
     }
 }
@@ -1994,6 +1998,20 @@ void UIRomCopyProgress(uint8_t deviceId, uint32_t blockTime, uint32_t blocksCopi
 /// Initiator
 INITIATOR_MODE g_initiatorMode = INITIATOR_SCANNING;
 bool g_initiatorMessageToProcess;
+
+// Show the splash screen for as long as the initiator is in USB MSC mode, which lasts until reset
+void UIInitiatorMSCMode()
+{
+    if (!g_displayEnabled)
+    {
+        return;
+    }
+
+    _splashScreen->setBannerText("Initiator in MSC mode");
+    changeScreen(SCREEN_SPLASH, SCREEN_ID_NO_PREVIOUS);
+    g_activeScreen->tick();
+    g_uiStart = ZULUSCSI_UI_START_INITIATOR_MSC;
+}
 
 void UIInitiatorScanning(uint8_t deviceId, uint8_t initiatorId)
 {

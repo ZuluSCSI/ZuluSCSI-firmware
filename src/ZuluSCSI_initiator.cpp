@@ -731,6 +731,9 @@ void scsiInitiatorMainLoop()
         }
         else if (!g_sdcard_present || ini_getbool("SCSI", "InitiatorMSC", false, CONFIGFILE))
         {
+            // Before the delay and the first bus scan, which hold up the main loop
+            UIInitiatorMSCMode();
+
             // This delay allows the USB serial console to connect immediately to the host
             // It also decreases the delay in callback processing of MSC commands
             int32_t msc_init_delay = ini_getl("SCSI", "InitiatorMSCInitDelay", MSC_INIT_DELAY, CONFIGFILE);

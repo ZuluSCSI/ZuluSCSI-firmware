@@ -91,6 +91,7 @@ extern int g_pendingLoadIndex;
 // Initiator
 extern bool g_initiatorMessageToProcess;
 
+extern void UIInitiatorMSCMode();
 extern void UIInitiatorScanning(uint8_t deviceId, uint8_t initiatorId);
 extern void UIInitiatorReadCapOk(uint8_t deviceId, S2S_CFG_TYPE deviceType, uint64_t sectorCount, uint32_t sectorSize);
 extern void UIInitiatorProgress(uint8_t deviceId, uint32_t blockTime, uint32_t sectorsCopied, uint32_t sectorInBatch);
