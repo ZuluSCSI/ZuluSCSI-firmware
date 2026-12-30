@@ -114,6 +114,35 @@ void scsiHostPhyReset(void)
     g_scsiHostPhyResetCount++;
 }
 
+// Check that BSY goes inactive when nobody drives it.
+//
+// Without termination nothing pulls the bus lines up, and BSY stays active after it
+// has been released. That looks like a target answering to selection, and one that never
+// goes to BUS FREE, so commands would wait until the watchdog resets the bus.
+static bool scsiHostCheckBSYReleases()
+{
+    static bool warned = false;
+
+    // Drive the line first, an undriven line can be at either level
+    SCSI_OUT(BSY, 1);
+    delayMicroseconds(1);
+    SCSI_OUT(BSY, 0);
+    delayMicroseconds(5); // Takes well under 1 us on a terminated bus
+
+    if (!SCSI_IN(BSY))
+    {
+        warned = false;
+        return true;
+    }
+
+    if (!warned)
+    {
+        warned = true;
+        logmsg("WARNING: SCSI BSY signal is stuck active, cannot select any device. Check SCSI termination and cabling");
+    }
+    return false;
+}
+
 // Select a device and an initiator, ids 0-7.
 // Returns true if the target answers to selection request.
 bool scsiHostPhySelect(int target_id, uint8_t initiator_id)
@@ -121,6 +150,12 @@ bool scsiHostPhySelect(int target_id, uint8_t initiator_id)
     // Command phase always happens in 8-bit mode
     scsiHostSetBusWidth(0);
     scsiHostSyncStop();
+
+    if (!scsiHostCheckBSYReleases())
+    {
+        SCSI_RELEASE_OUTPUTS();
+        return false;
+    }
 
     // We can't write individual data bus bits, so use a bit modified
     // arbitration scheme. We always yield to any other initiator on
