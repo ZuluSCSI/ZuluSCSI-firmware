@@ -1762,10 +1762,21 @@ extern "C" bool mscMode()
         {
             return false; // no buttons to exit with
         }
-        // Check the raw I2C input, any chance, exit
+        // Exit when a button is pressed. The rotary encoder's channels and the unused inputs can
+        // be low with nothing pressed, and a button has to be seen released first, so one that is
+        // held or stuck low when MSC mode starts doesn't exit it. It has to be pressed on two polls
+        // in a row, to reject a glitch without waiting here.
+        const uint8_t button_mask = (1 << EXP_USER_PIN) | (1 << EXP_EJECT_PIN) | (1 << EXP_ROT_PIN);
+        static uint8_t released_buttons = 0;
+        static uint8_t last_pressed = 0;
         uint8_t input_byte = getValue();
-        if (input_byte != 0xFF)
+        uint8_t pressed = ~input_byte & released_buttons;
+        released_buttons |= input_byte & button_mask;
+        bool button_pressed = (pressed & last_pressed) != 0;
+        last_pressed = pressed;
+        if (button_pressed)
         {
+            logmsg("Control board button pressed, exiting USB Mass storage mode, inputs ", input_byte);
             volatile uint32_t* scratch0 = (uint32_t *)(WATCHDOG_BASE + WATCHDOG_SCRATCH0_OFFSET);
             *scratch0 = 0;
 
