@@ -84,6 +84,12 @@ extern SdFs SD;
 #define CD_BAD_RUN_GAP_CHECK 16
 #define CD_MAX_GAP (CD_SESSION_GAP_FIRST + 150)
 
+// Number of sectors that are tried in the rest of the track for that check
+#define CD_GAP_PROBES 8
+
+// Number of places in a track where reading is tried when probing the drive
+#define CD_PROBE_POSITIONS 3
+
 enum cd_read_method_t {
     CD_READ_NONE,
     CD_READ_READCD,     // READ CD (0xBE)
@@ -111,7 +117,7 @@ static const char *cdMethodName(cd_read_method_t method)
 struct cd_track_t {
     uint8_t number;
     uint8_t control;    // Q subchannel control field from TOC
-    uint8_t data_mode;  // Data track mode from sector header, 1 or 2
+    uint8_t data_mode;  // Data track mode from sector header, 1 or 2, 0 until known
     uint32_t start;     // Start LBA from TOC
     uint32_t end;       // LBA where reading stops (exclusive)
     uint32_t read_end;  // LBA where reading actually stopped
@@ -228,6 +234,16 @@ static bool cdSetBlockMode(int density, uint32_t blocklen)
     g_cd.cur_density = -1;
     g_cd.cur_blocklen = -1;
     return false;
+}
+
+// Restore the normal block size for data reads, if it was changed
+static void cdRestoreBlockMode()
+{
+    if (g_cd.mode_changed)
+    {
+        g_cd.cur_density = -1;
+        cdSetBlockMode(0, CD_DATA_SECTOR);
+    }
 }
 
 // Read sectors with the given method. Returns SCSI status, 0 on success.
@@ -521,9 +537,13 @@ static void cdReadSessions()
  * Probing                           *
  *************************************/
 
-static uint32_t cdProbeLBA(const cd_track_t &t)
+// Sector for trying how a track can be read. Position 0 is just past the start
+// of the track, the following positions are a quarter and a half into it.
+// Several places are tried because a sector that cannot be read on a damaged
+// disc must not make the drive look like it cannot read the track at all.
+static uint32_t cdProbeLBA(const cd_track_t &t, int position)
 {
-    uint32_t lba = t.start + 16;
+    uint32_t lba = t.start + 16 + (t.end - t.start) / 4 * position;
     if (lba >= t.end) lba = t.start;
     return lba;
 }
@@ -537,19 +557,23 @@ static bool cdHasSync(const uint8_t *sector)
 static cd_read_method_t cdProbeAudio(const cd_track_t &t, const char *vendor)
 {
     cd_read_method_t methods[] = {CD_READ_READCD, CD_READ_D8, CD_READ_D4_NEC, CD_READ_10_D82, CD_READ_10_2352};
-    uint32_t lba = cdProbeLBA(t);
 
-    for (cd_read_method_t method : methods)
+    for (int position = 0; position < CD_PROBE_POSITIONS; position++)
     {
-        if (method == CD_READ_D4_NEC && strncmp(vendor, "NEC", 3) != 0)
-        {
-            // Opcode 0xD4 means different things on other vendors' drives
-            continue;
-        }
+        uint32_t lba = cdProbeLBA(t, position);
 
-        if (cdReadSectors(method, true, lba, 1, scsiDev.data) == 0)
+        for (cd_read_method_t method : methods)
         {
-            return method;
+            if (method == CD_READ_D4_NEC && strncmp(vendor, "NEC", 3) != 0)
+            {
+                // Opcode 0xD4 means different things on other vendors' drives
+                continue;
+            }
+
+            if (cdReadSectors(method, true, lba, 1, scsiDev.data) == 0)
+            {
+                return method;
+            }
         }
     }
 
@@ -558,30 +582,33 @@ static cd_read_method_t cdProbeAudio(const cd_track_t &t, const char *vendor)
 
 static cd_read_method_t cdProbeData(const cd_track_t &t)
 {
-    uint32_t lba = cdProbeLBA(t);
-
-    if (cdReadSectors(CD_READ_READCD, false, lba, 1, scsiDev.data) == 0 && cdHasSync(scsiDev.data))
+    for (int position = 0; position < CD_PROBE_POSITIONS; position++)
     {
-        return CD_READ_READCD;
-    }
+        uint32_t lba = cdProbeLBA(t, position);
 
-    if (cdReadSectors(CD_READ_10_2048, false, lba, 1, scsiDev.data) == 0)
-    {
-        return CD_READ_10_2048;
-    }
-
-    // Drive may not support MODE SELECT, try with its current block size
-    uint32_t sectorcount, sectorsize;
-    if (scsiInitiatorReadCapacity(g_cd.target_id, &sectorcount, &sectorsize) && sectorsize == CD_DATA_SECTOR)
-    {
-        uint8_t command[10] = {0x28, 0, 0, 0, 0, 0, 0, 0, 1, 0};
-        writeBE32(&command[2], lba);
-        if (scsiInitiatorRunCommand(g_cd.target_id, command, sizeof(command),
-                                    scsiDev.data, CD_DATA_SECTOR, NULL, 0) == 0)
+        if (cdReadSectors(CD_READ_READCD, false, lba, 1, scsiDev.data) == 0 && cdHasSync(scsiDev.data))
         {
-            g_cd.cur_density = 0;
-            g_cd.cur_blocklen = CD_DATA_SECTOR;
+            return CD_READ_READCD;
+        }
+
+        if (cdReadSectors(CD_READ_10_2048, false, lba, 1, scsiDev.data) == 0)
+        {
             return CD_READ_10_2048;
+        }
+
+        // Drive may not support MODE SELECT, try with its current block size
+        uint32_t sectorcount, sectorsize;
+        if (scsiInitiatorReadCapacity(g_cd.target_id, &sectorcount, &sectorsize) && sectorsize == CD_DATA_SECTOR)
+        {
+            uint8_t command[10] = {0x28, 0, 0, 0, 0, 0, 0, 0, 1, 0};
+            writeBE32(&command[2], lba);
+            if (scsiInitiatorRunCommand(g_cd.target_id, command, sizeof(command),
+                                        scsiDev.data, CD_DATA_SECTOR, NULL, 0) == 0)
+            {
+                g_cd.cur_density = 0;
+                g_cd.cur_blocklen = CD_DATA_SECTOR;
+                return CD_READ_10_2048;
+            }
         }
     }
 
@@ -682,6 +709,9 @@ initiator_cd_image_t scsiInitiatorCDProbe(int target_id, const char *vendor)
     if (g_cd.total_sectors == 0)
     {
         logmsg("-- None of the tracks on this CD can be read with this drive");
+
+        // Probing may have left the drive with 2352 byte blocks
+        cdRestoreBlockMode();
         return INITIATOR_CD_IMAGE_SKIP;
     }
 
@@ -721,7 +751,7 @@ static void cdStartTrack(cd_track_t &t)
 {
     t.file_frame = g_cd.stored_frames;
     t.read_end = t.end;
-    t.data_mode = 1;
+    t.data_mode = 0;
     g_cd.lba = t.start;
     g_cd.retrycount = 0;
     g_cd.failposition = 0;
@@ -748,10 +778,24 @@ static bool cdCheckUnreadableTail(cd_track_t &t, cd_read_method_t method)
         return false;
     }
 
-    if (cdReadSectors(method, cdIsAudio(t), t.end - 1, 1, scsiDev.data) == 0)
+    // The rest of the track is a gap only if none of it can be read. Try the
+    // last sector and sectors spread over the rest of the track. If any of
+    // them can be read, this is a damaged area with data behind it.
+    uint32_t remaining = t.end - g_cd.lba;
+    uint32_t previous = t.end;
+    for (uint32_t i = 0; i < CD_GAP_PROBES && remaining > 0; i++)
     {
-        // End of the track is readable, this is a damaged area
-        return false;
+        uint32_t lba = t.end - 1 - (uint32_t)((uint64_t)(remaining - 1) * i / CD_GAP_PROBES);
+        if (lba == previous)
+        {
+            continue;
+        }
+        previous = lba;
+
+        if (cdReadSectors(method, cdIsAudio(t), lba, 1, scsiDev.data) == 0)
+        {
+            return false;
+        }
     }
 
     if (!g_cd.file->truncate(g_cd.bad_run_filepos) || !g_cd.file->seek(g_cd.bad_run_filepos))
@@ -819,7 +863,8 @@ initiator_cd_step_t scsiInitiatorCDStep(uint32_t *sectors_done, uint32_t *sector
 
     if (status == 0)
     {
-        if (!audio && method == CD_READ_READCD && g_cd.lba == t.start && cdHasSync(scsiDev.data))
+        // The first sector of the track that can be read tells the mode
+        if (!audio && method == CD_READ_READCD && t.data_mode == 0 && cdHasSync(scsiDev.data))
         {
             t.data_mode = scsiDev.data[15];
             dbgmsg("-- Track ", (int)t.number, " is data mode ", t.data_mode);
@@ -866,6 +911,17 @@ initiator_cd_step_t scsiInitiatorCDStep(uint32_t *sectors_done, uint32_t *sector
             logmsg("Multiple failures, retrying sector-by-sector");
             g_cd.failposition = g_cd.lba + count;
         }
+        return INITIATOR_CD_CONTINUE;
+    }
+
+    if (count > 1)
+    {
+        // No retries are left for a read of several sectors, which happens when
+        // InitiatorMaxRetry is less than 2. The failure does not tell which of
+        // the sectors cannot be read, so read them one by one before giving up
+        // on any of them.
+        logmsg("Failed to read ", (int)count, " sectors at LBA ", (int)g_cd.lba, ", reading sector-by-sector");
+        g_cd.failposition = g_cd.lba + count;
         return INITIATOR_CD_CONTINUE;
     }
 
@@ -1033,12 +1089,7 @@ uint32_t scsiInitiatorCDEnd()
         logmsg("NOTE: ", (int)g_cd.skipped_sectors, " unreadable sectors at track ends were left out as gaps");
     }
 
-    if (g_cd.mode_changed)
-    {
-        // Restore the normal block size for data reads
-        g_cd.cur_density = -1;
-        cdSetBlockMode(0, CD_DATA_SECTOR);
-    }
+    cdRestoreBlockMode();
     return g_cd.bad_sectors;
 }
 
