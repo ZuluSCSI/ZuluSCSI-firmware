@@ -67,6 +67,12 @@ extern SdFs SD;
 #define CD_MAX_TRACKS  99
 #define CD_LEADOUT_TRACK 0xAA
 
+// Positions on a CD are MM:SS:FF addresses that end at 99:59:74, so the
+// lead-out of a CD is never past this sector number. A lead-out that is past
+// it belongs to a larger disc such as a DVD, or comes from a drive that is
+// not counting in CD sectors.
+#define CD_MAX_LEADOUT (100 * 60 * 75)
+
 // Gap between the sessions of a multisession disc: lead-out of the
 // previous session, lead-in of the next and the pregap of its first track.
 // The lead-out of the first session is 6750 sectors, later ones 2250.
@@ -306,6 +312,52 @@ static int cdReadSectors(cd_read_method_t method, bool audio, uint32_t lba, uint
     return status;
 }
 
+// Make the drive count addresses in CD sectors by selecting 2048 byte blocks.
+//
+// A block size smaller than 2048 bytes splits each CD sector into several
+// logical blocks. Drives made for DEC, Sun and SGI computers can start up
+// with 512 byte blocks, and then all addresses in the table of contents are
+// four times the CD sector number. Block sizes of 2048 bytes and larger have
+// one block per CD sector.
+//
+// Returns false if the drive is known to use blocks smaller than 2048 bytes
+// and does not allow selecting another size.
+static bool cdSelectSectorAddressing()
+{
+    // scsiInitiatorReadCapacity() does not set the results on CHECK CONDITION
+    uint32_t sectorcount = 0, sectorsize = 0;
+    bool known = scsiInitiatorReadCapacity(g_cd.target_id, &sectorcount, &sectorsize) && sectorsize > 0;
+    if (known && sectorsize == CD_DATA_SECTOR)
+    {
+        return true;
+    }
+
+    if (cdSetBlockMode(0, CD_DATA_SECTOR))
+    {
+        // Clear the UNIT ATTENTION that some drives report after MODE SELECT
+        scsiTestUnitReady(g_cd.target_id);
+
+        if (known)
+        {
+            logmsg("-- CD drive was using ", (int)sectorsize, " byte blocks, selected ", CD_DATA_SECTOR);
+        }
+        return true;
+    }
+
+    if (known && sectorsize < CD_DATA_SECTOR)
+    {
+        logmsg("-- CD drive uses ", (int)sectorsize, " byte blocks and does not allow selecting ",
+               CD_DATA_SECTOR);
+        return false;
+    }
+
+    // The drive has one block per CD sector, or its block size is not known.
+    // cdReadTOC() notices an unknown block size smaller than 2048 bytes only
+    // when the lead-out ends up past the end of any CD. With 512 byte blocks
+    // that takes a disc longer than 25 minutes.
+    return true;
+}
+
 // Read the table of contents
 static bool cdReadTOC()
 {
@@ -372,6 +424,15 @@ static bool cdReadTOC()
         {
             logmsg("-- CD table of contents has no tracks or no lead-out");
             continue;
+        }
+
+        if (g_cd.leadout > CD_MAX_LEADOUT)
+        {
+            logmsg("-- Lead-out at LBA ", (int)g_cd.leadout, " is past the end of any CD,",
+                   " this is not a CD or the drive is not counting in CD sectors");
+
+            // Asking again from track 1 would give the same lead-out
+            return false;
         }
 
         // Tracks end where the next one starts
@@ -537,6 +598,12 @@ initiator_cd_image_t scsiInitiatorCDProbe(int target_id, const char *vendor)
     long bincue = ini_getl("SCSI", "InitiatorCDBinCue", -1, CONFIGFILE);
     if (bincue == 0)
     {
+        return INITIATOR_CD_IMAGE_ISO;
+    }
+
+    if (!cdSelectSectorAddressing())
+    {
+        logmsg("-- Cannot use the CD table of contents, imaging as .iso");
         return INITIATOR_CD_IMAGE_ISO;
     }
 

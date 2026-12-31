@@ -383,6 +383,7 @@ Data tracks are stored as raw 2352 byte sectors if the drive supports READ CD, o
 Unreadable areas at the end of a track, such as the gap between the sessions of a CD-Extra disc, are left out and recorded as `PREGAP` of the next track so that the tracks keep their positions.
 Audio is read without error correction beyond what the drive does itself, so scratched discs may give clicks where other ripping software would retry.
 The format can be selected with `InitiatorCDBinCue` in `zuluscsi.ini`.
+Unless that setting is 0, a drive that starts up with 512 byte blocks, as the drives made for Sun, DEC and SGI computers do, is switched to 2048 byte blocks before imaging.
 
 Alternatively, if SD card is not inserted, the SCSI drive will be available to PC through USB connection.
 The drive shows up as mass storage device (USB MSC).
