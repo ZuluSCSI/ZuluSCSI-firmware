@@ -52,6 +52,7 @@
 #include <ZuluSCSI_platform.h>
 #include <minIni.h>
 #include "SdFat.h"
+#include "ui.h"
 
 #include <scsi2sd.h>
 extern "C" {
@@ -158,6 +159,7 @@ static struct {
     uint64_t bad_run_filepos;
 
     uint32_t bad_sectors;
+    uint32_t bad_sectors_shown; // Counted as errors on the display
     uint32_t skipped_sectors;
     uint32_t start_time;
 } g_cd;
@@ -750,6 +752,7 @@ bool scsiInitiatorCDBegin(FsFile *file, const char *bin_filename, uint8_t max_re
     g_cd.stored_frames = 0;
     g_cd.sectors_done = 0;
     g_cd.bad_sectors = 0;
+    g_cd.bad_sectors_shown = 0;
     g_cd.skipped_sectors = 0;
     g_cd.start_time = millis();
     return true;
@@ -826,7 +829,7 @@ static bool cdCheckUnreadableTail(cd_track_t &t, cd_read_method_t method)
     return true;
 }
 
-initiator_cd_step_t scsiInitiatorCDStep(uint32_t *sectors_done, uint32_t *sectors_in_batch)
+static initiator_cd_step_t cdStep(uint32_t *sectors_done, uint32_t *sectors_in_batch)
 {
     *sectors_in_batch = 0;
     *sectors_done = g_cd.sectors_done;
@@ -929,6 +932,7 @@ initiator_cd_step_t scsiInitiatorCDStep(uint32_t *sectors_done, uint32_t *sector
             logmsg("Multiple failures, retrying sector-by-sector");
             g_cd.failposition = g_cd.lba + count;
         }
+        UIInitiatorRetry(g_cd.target_id);
         return INITIATOR_CD_CONTINUE;
     }
 
@@ -972,6 +976,27 @@ initiator_cd_step_t scsiInitiatorCDStep(uint32_t *sectors_done, uint32_t *sector
 
     *sectors_done = g_cd.sectors_done;
     return INITIATOR_CD_CONTINUE;
+}
+
+initiator_cd_step_t scsiInitiatorCDStep(uint32_t *sectors_done, uint32_t *sectors_in_batch)
+{
+    initiator_cd_step_t result = cdStep(sectors_done, sectors_in_batch);
+
+    // Count the sectors that were filled with zeros as errors on the display.
+    // The sectors of a run that cdCheckUnreadableTail() has not looked at yet
+    // are held back, because they are not errors if the run is a gap.
+    uint32_t undecided = 0;
+    if (result == INITIATOR_CD_CONTINUE && g_cd.bad_run_len < CD_BAD_RUN_GAP_CHECK)
+    {
+        undecided = g_cd.bad_run_len;
+    }
+    while (g_cd.bad_sectors_shown + undecided < g_cd.bad_sectors)
+    {
+        UIInitiatorSkippedSector(g_cd.target_id);
+        g_cd.bad_sectors_shown++;
+    }
+
+    return result;
 }
 
 /*************************************

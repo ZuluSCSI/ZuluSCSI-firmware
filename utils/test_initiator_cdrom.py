@@ -79,6 +79,11 @@ template<typename... T> void logmsg(T...) {}
 static uint32_t g_millis;
 uint32_t millis() { return g_millis += 10; }
 
+// The retry and error counters on the display
+static uint32_t g_ui_retries, g_ui_errors;
+void UIInitiatorRetry(uint8_t) { g_ui_retries++; }
+void UIInitiatorSkippedSector(uint8_t) { g_ui_errors++; }
+
 // Value of InitiatorCDBinCue in zuluscsi.ini, -1 when it is not set
 static long g_ini_bincue = -1;
 long ini_getl(const char *, const char *, long, const char *) { return g_ini_bincue; }
@@ -629,14 +634,18 @@ static Imaging imageDisc(FakeDrive &drive, uint8_t max_retry = 5, long ini_bincu
 
     FsFile bin = SD.open(BIN_NAME, O_WRONLY | O_CREAT | O_TRUNC);
     scsiInitiatorCDBegin(&bin, bin_name, max_retry);
+    g_ui_retries = g_ui_errors = 0;
 
-    // The progress never goes backwards or past the total, and imaging ends
+    // The progress never goes backwards or past the total, and imaging ends.
+    // The display never counts more errors than there are bad sectors, so the
+    // unreadable sectors of a gap are never shown as errors.
     uint32_t previous = 0;
     for (int steps = 0; ; steps++)
     {
         uint32_t sectors_done = 0, sectors_in_batch = 0;
         imaging.result = scsiInitiatorCDStep(&sectors_done, &sectors_in_batch);
         CHECK(sectors_done >= previous && sectors_done <= imaging.total_sectors);
+        CHECK(g_ui_errors <= g_cd.bad_sectors);
         previous = sectors_done;
         if (imaging.result != INITIATOR_CD_CONTINUE)
         {
@@ -654,7 +663,9 @@ static Imaging imageDisc(FakeDrive &drive, uint8_t max_retry = 5, long ini_bincu
         CHECK_EQ(previous, imaging.total_sectors);
     }
 
+    // When imaging ends the display has counted every bad sector
     imaging.bad_sectors = scsiInitiatorCDEnd();
+    CHECK_EQ(g_ui_errors, imaging.bad_sectors);
     bin.close();
     return imaging;
 }
@@ -1452,6 +1463,7 @@ static void testRetries()
     twice.flaky[100] = 2;
     imageAndCheck(twice);
     CHECK_EQ(twice.failedReads(), 2);
+    CHECK_EQ(g_ui_retries, 2);
     int single = 0;
     for (const FakeRead &r : twice.reads)
     {
