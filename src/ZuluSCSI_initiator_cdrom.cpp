@@ -246,7 +246,11 @@ static void cdRestoreBlockMode()
     }
 }
 
-// Read sectors with the given method. Returns SCSI status, 0 on success.
+// Returned by cdReadSectors() when the drive reports NOT READY
+#define CD_STATUS_NOT_READY (-2)
+
+// Read sectors with the given method. Returns SCSI status, 0 on success,
+// or CD_STATUS_NOT_READY.
 static int cdReadSectors(cd_read_method_t method, bool audio, uint32_t lba, uint32_t count, uint8_t *buf)
 {
     uint8_t command[12] = {0};
@@ -319,6 +323,10 @@ static int cdReadSectors(cd_read_method_t method, bool audio, uint32_t lba, uint
         }
         dbgmsg("-- CD read at LBA ", (int)lba, " with ", cdMethodName(method), " failed, sense key ",
                sense_key, " asc ", asc, " ascq ", ascq);
+        if (sense_key == NOT_READY)
+        {
+            return CD_STATUS_NOT_READY;
+        }
         if (sense_key != UNIT_ATTENTION)
         {
             break;
@@ -897,6 +905,16 @@ initiator_cd_step_t scsiInitiatorCDStep(uint32_t *sectors_done, uint32_t *sector
     if (status == -1)
     {
         logmsg("-- CD drive stopped responding");
+        return INITIATOR_CD_FAILED;
+    }
+
+    // NOT READY is what a read gets after the disc has been ejected. No sector
+    // can be read then, so stop here and do not fill the rest of the disc with
+    // zeros. TEST UNIT READY tells this apart from a drive that has the disc
+    // and reports NOT READY for one sector that it cannot read.
+    if (status == CD_STATUS_NOT_READY && !scsiTestUnitReady(g_cd.target_id))
+    {
+        logmsg("-- CD drive is not ready, the disc was ejected or the drive has stopped");
         return INITIATOR_CD_FAILED;
     }
 

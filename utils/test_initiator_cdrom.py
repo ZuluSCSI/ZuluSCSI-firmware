@@ -234,9 +234,13 @@ struct FakeDrive {
     bool read10_data = true;                // READ(10) reads data with 2048 byte blocks
     uint32_t dies_at = NO_SECTOR;           // Drive stops responding when this sector is read
     uint32_t attention_at = NO_SECTOR;      // UNIT ATTENTION once when this sector is read
+    uint32_t ejected_at = NO_SECTOR;        // The disc is ejected when this sector is read
+    bool not_ready_for_damage = false;      // Unreadable sectors are reported with NOT READY
 
     // What the firmware did
     bool dead = false;
+    bool ejected = false;
+    int commands_without_disc = 0;          // MODE SELECT not counted
     bool unit_attention = false;
     uint8_t sense_key = 0;
     int commands = 0;
@@ -341,6 +345,11 @@ struct FakeDrive {
                 attention_at = NO_SECTOR;
                 return check(UNIT_ATTENTION);
             }
+            if (sector == ejected_at)
+            {
+                ejected = true;
+                return check(NOT_READY);
+            }
 
             if (isUnreadable(sector)) bad = true;
             auto f = flaky.find(sector);
@@ -353,7 +362,7 @@ struct FakeDrive {
         }
 
         reads.push_back({first, count, !bad});
-        if (bad) return check(MEDIUM_ERROR);
+        if (bad) return check(not_ready_for_damage ? NOT_READY : MEDIUM_ERROR);
 
         for (uint32_t i = 0; i < count; i++)
         {
@@ -448,6 +457,13 @@ struct FakeDrive {
             if (cmd[0] == 0x43) toc_reads_with_unit_attention++;
             unit_attention = false;
             return check(UNIT_ATTENTION);
+        }
+
+        // Without a disc the drive still takes MODE SELECT, nothing else
+        if (ejected && cmd[0] != 0x15)
+        {
+            commands_without_disc++;
+            return check(NOT_READY);
         }
 
         uint32_t lba = ((uint32_t)cmd[2] << 24) | ((uint32_t)cmd[3] << 16) | ((uint32_t)cmd[4] << 8) | cmd[5];
@@ -1638,6 +1654,27 @@ static void testFailures()
     stats = checkImage(early);
     CHECK_EQ(stats.tracks, 1);
     CHECK_EQ(stats.stored, 1000);
+
+    // The disc is ejected while the second track is read, and every command
+    // fails with NOT READY from then on. Imaging stops after TEST UNIT READY
+    // has been tried twice. The rest of the disc is not filled with zeros.
+    FakeDrive ejected = shortMixedDisc();
+    ejected.ejected_at = 1300;
+    imaging = imageDisc(ejected);
+    CHECK_EQ(imaging.result, INITIATOR_CD_FAILED);
+    CHECK_EQ(imaging.bad_sectors, 0);
+    CHECK_EQ(ejected.commands_without_disc, 2);
+    stats = checkImage(ejected);
+    CHECK_EQ(stats.tracks, 2);
+    CHECK(stats.stored >= 1000 + 270 && stats.stored <= 1300);
+
+    // A drive that reports NOT READY for a sector it cannot read still has
+    // the disc, and TEST UNIT READY shows that. The sector is filled with
+    // zeros and imaging goes on to the end of the disc.
+    FakeDrive not_ready = shortAudioDisc();
+    not_ready.not_ready_for_damage = true;
+    not_ready.damage(100, 1);
+    imageAndCheck(not_ready, 1);
 
     // The SD card is full
     FakeDrive full = shortMixedDisc();
