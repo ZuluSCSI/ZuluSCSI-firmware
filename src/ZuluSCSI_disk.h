@@ -74,6 +74,11 @@ struct image_config_t: public S2S_TargetCfg
     // default option of '0' disables this functionality
     uint8_t ejectButton;
 
+    // Iomega Jaz: remaining life of format and disk in percent (reported to the Iomega Tools)
+    uint8_t jazFormatLife;
+    uint8_t jazDiskLife;
+    char jazSerial[19]; // unique serial number of the disk, 18 digits
+
     // Eject function for fixed disks
     bool ejectFixedDiskEnable;
     bool ejectFixedDiskReadOnly;
@@ -192,6 +197,14 @@ void doPerformEject(image_config_t &img);
 void scsiDiskManualMediaLoadRemoveMedium(image_config_t &img);
 
 void scsiDiskCloseTray(image_config_t &img);
+
+// Iomega Jaz: serial number of 18 digits. Images in the fixed VHD format (.vhd) keep it
+// in their VHD footer, other images get a serial derived from the file name. Nothing is
+// written into the data area of an image.
+void scsiDiskJazLoadSerial(image_config_t &img, const char *imgname);
+
+// Gives a newly created Iomega Jaz image its serial number (VHD footer of a .vhd image)
+bool scsiDiskJazCreateSerial(const char *imgname, char serial[19]);
 
 bool scsiDiskOpenHDDImage(int target_idx, const char *filename, int scsi_lun, int blocksize, S2S_CFG_TYPE type = S2S_CFG_FIXED, bool use_prefix = false);
 void scsiDiskLoadConfig(int target_idx);

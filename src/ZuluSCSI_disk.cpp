@@ -42,10 +42,12 @@
 #include "ZuluSCSI_partition_table.h"
 #include "ImageBackingStore.h"
 #include "ROMDrive.h"
+#include "vhd_support.h"
 #include <new> // For placement new
 #include "QuirksCheck.h"
 #include <minIni.h>
 #include <string.h>
+#include <stdio.h>
 #include <strings.h>
 #include <assert.h>
 #include <SdFat.h>
@@ -118,7 +120,7 @@ int8_t scsiDiskGetDynamicId()
 bool scsiDiskHasDynamicDirs()
 {
     static const char * const dirs[] = {
-        "HDn", "CDn", "REn", "MOn", "TPn", "FDn", "ZPn"
+        "HDn", "CDn", "REn", "MOn", "TPn", "FDn", "ZPn", "JZn"
     };
     for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++)
     {
@@ -268,6 +270,7 @@ bool scsiDiskTypeIsRemovable(S2S_CFG_TYPE type)
   case S2S_CFG_MO:
   case S2S_CFG_FLOPPY_14MB:
   case S2S_CFG_ZIP100:
+  case S2S_CFG_JAZ:
   case S2S_CFG_REMOVABLE:
   case S2S_CFG_SEQUENTIAL:
     return true;
@@ -285,6 +288,44 @@ extern bool g_sdcard_present;
 SdDevice sdDev = {2, 256 * 1024 * 1024 * 2}; /* For SCSI2SD */
 
 image_config_t g_DiskImages[S2S_MAX_TARGETS];
+
+// Iomega Jaz: software protection of the cartridge, kept in RAM only (the real
+// drive stores it on the cartridge). The copy in RAM is kept per SCSI ID outside
+// of image_config_t, because that is cleared and filled again on every eject.
+// State codes as used by the Iomega driver: 0 none, 2 write protected,
+// 3 write protected with password, 5 read/write protected with password.
+struct jaz_protection_t
+{
+    char imageName[MAX_FILE_PATH + 1]; // the protection belongs to this image
+    uint8_t state;
+    bool unlocked; // protection lifted until the next eject
+    bool persistent; // can be saved in the VHD footer
+    bool readSession; // state 5 just set: the mounted volume stays readable until eject
+    uint8_t passwordLen;
+    uint8_t password[32];
+};
+static jaz_protection_t g_jazProtection[S2S_MAX_TARGETS];
+#define jazProt(img) (g_jazProtection[(img).scsiId & S2S_CFG_TARGET_ID_BITS])
+
+// Drive model of an Iomega Jaz target: 0 = not decided yet, 1 = Jaz 1GB (J.83),
+// 2 = Jaz 2GB (E.17). Like the hardware of a real drive it is fixed after the
+// first image was loaded and stays until the next reboot, so a folder with
+// images of different sizes does not change the drive.
+static uint8_t g_jazModel[S2S_MAX_TARGETS];
+
+extern "C"
+int scsiDiskJazModelFor(int scsiId)
+{
+    int model = g_jazModel[scsiId & S2S_CFG_TARGET_ID_BITS];
+    return model == 0 ? 2 : model; // the 2GB drive reads both disk sizes
+}
+
+// The protection of an image in the fixed VHD format is saved in the metadata block of
+// its VHD footer (state, password length, password as plain text). Other images keep the
+// protection in RAM only.
+static bool jazIsVhdName(const char *name);
+static bool jazProtectionLoad(image_config_t &img, const char *filename);
+static void jazProtectionSave(image_config_t &img);
 
 void scsiDiskResetImages()
 {
@@ -933,6 +974,97 @@ bool scsiDiskOpenHDDImage(int target_idx, const char *filename, int scsi_lun, in
                 logmsg("---- Zip 100 disk (", (int)img.file.size(), " bytes) is not exactly ", ZIP100_DISK_SIZE, " bytes, may not work correctly");
             }
         }
+        else if (type == S2S_CFG_JAZ)
+        {
+            logmsg("---- Configuration as Iomega Jaz");
+            img.setDeviceType(type);
+            uint64_t jazSize = img.file.size();
+            if (jazSize != JAZ1GB_DISK_SIZE && jazSize != JAZ2GB_DISK_SIZE)
+            {
+                logmsg("---- Jaz disk (", (int)(jazSize / 1024), " KiB) is neither ", (int)(JAZ1GB_DISK_SIZE / 1024), " nor ", (int)(JAZ2GB_DISK_SIZE / 1024), " KiB, may not work correctly");
+            }
+
+            // Drive model: Jaz 1GB (Iomega driver 4, System 7.1) or Jaz 2GB (driver
+            // 5 and later, needs System 7.5). JazDrive = 1GB or 2GB in the [SCSIn]
+            // section sets it, otherwise the size of the first image decides:
+            // 1GB image = Jaz 1GB drive, 2GB image = Jaz 2GB drive. The model is
+            // then kept until the next reboot.
+            char jazSection[SCSI_INI_SECTION_SIZE];
+            scsiGetIniSection(target_idx, jazSection, sizeof(jazSection));
+            // An image that cannot be used by this drive is ignored and the next image
+            // of the folder is loaded. Returns the status of loading the next image.
+            auto jazIgnoreImage = [&]() -> bool
+            {
+                static int jazSkipDepth = 0;
+                static char jazSkipFirst[MAX_FILE_PATH]; // first ignored image, to stop after a full round
+                img.file.getFilename(img.current_image, sizeof(img.current_image));
+                img.file.close();
+                if (jazSkipDepth == 0) strncpy(jazSkipFirst, img.current_image, sizeof(jazSkipFirst));
+                char jazNext[MAX_FILE_PATH];
+                if (jazSkipDepth < 32 && scsiDiskGetNextImageName(img, jazNext, sizeof(jazNext)) &&
+                    strcmp(jazNext, img.current_image) != 0 && strcmp(jazNext, jazSkipFirst) != 0)
+                {
+                    jazSkipDepth++;
+                    bool jazStatus = scsiDiskOpenHDDImage(target_idx, jazNext, scsi_lun, blocksize, type, use_prefix);
+                    jazSkipDepth--;
+                    return jazStatus;
+                }
+                logmsg("---- No other usable Jaz image found on SCSI ID ", target_idx);
+                return false;
+            };
+
+            // Jaz images must be fixed VHD images (.vhd): the serial number and the
+            // protection are kept in the footer, and nothing is written into the disk.
+            if (!jazIsVhdName(filename))
+            {
+                logmsg("---- WARNING: ignoring Jaz image '", filename, "', it is not a fixed VHD image (.vhd)");
+                return jazIgnoreImage();
+            }
+
+            uint8_t &jazModel = g_jazModel[target_idx & S2S_CFG_TARGET_ID_BITS];
+            if (jazModel == 0)
+            {
+                char jazDrive[16] = {};
+                ini_gets(jazSection, "JazDrive", "", jazDrive, sizeof(jazDrive), CONFIGFILE);
+                if (strcasecmp(jazDrive, "1GB") == 0 || strcmp(jazDrive, "1") == 0) jazModel = 1;
+                else if (strcasecmp(jazDrive, "2GB") == 0 || strcmp(jazDrive, "2") == 0) jazModel = 2;
+                else
+                {
+                    if (jazDrive[0] != '\0')
+                    {
+                        logmsg("---- Unknown JazDrive value '", jazDrive, "', use 1GB or 2GB. Choosing the drive by the image size");
+                    }
+                    jazModel = (jazSize > JAZ_1GB_DISK_MAX_SIZE) ? 2 : 1;
+                }
+                // The identity strings were made with the default (2GB) model
+                // before the model was known, build them again.
+                g_scsi_settings.initDevice(target_idx, type, true);
+                scsi_device_settings_t *jazDev = g_scsi_settings.getDevice(target_idx);
+                memcpy(img.vendor, jazDev->vendor, sizeof(img.vendor));
+                memcpy(img.prodId, jazDev->prodId, sizeof(img.prodId));
+                memcpy(img.revision, jazDev->revision, sizeof(img.revision));
+            }
+            logmsg("---- Jaz drive model: Jaz ", jazModel == 1 ? "1GB" : "2GB");
+            if (jazModel == 1 && jazSize > JAZ_1GB_DISK_MAX_SIZE)
+            {
+                // A 2GB cartridge has other outer dimensions and does not fit into
+                // a Jaz 1GB drive at all. Ignore the image and load the next one.
+                logmsg("---- Jaz 1GB drive: ignoring ", filename, ", a 2GB disk does not fit into this drive (set JazDrive = 2GB to use it)");
+                return jazIgnoreImage();
+            }
+
+            // Remaining life of the format and of the medium, shown by the
+            // Iomega Tools in "Disk Information". A new cartridge is 100 %.
+            long formatLife = ini_getl(jazSection, "JazFormatLife", 100, CONFIGFILE);
+            long diskLife = ini_getl(jazSection, "JazDiskLife", 100, CONFIGFILE);
+            img.jazFormatLife = formatLife < 0 ? 0 : (formatLife > 100 ? 100 : formatLife);
+            img.jazDiskLife = diskLife < 0 ? 0 : (diskLife > 100 ? 100 : diskLife);
+            scsiDiskJazLoadSerial(img, filename);
+            jazProtectionLoad(img, filename);
+            logmsg("---- Jaz disk serial number ", img.jazSerial);
+            logmsg("---- Jaz format life remaining ", (int)img.jazFormatLife,
+                   " %, disk life remaining ", (int)img.jazDiskLife, " %");
+        }
 
         quirksCheck(&img);
 
@@ -1291,6 +1423,7 @@ static void scsiDiskSetConfig(int target_idx)
             scsiDiskCheckDir("TPn", target_idx, &img, S2S_CFG_SEQUENTIAL, "tape");
             scsiDiskCheckDir("FDn", target_idx, &img, S2S_CFG_FLOPPY_14MB, "floppy");
             scsiDiskCheckDir("ZPn", target_idx, &img, S2S_CFG_ZIP100, "Iomega Zip 100");
+            scsiDiskCheckDir("JZn", target_idx, &img, S2S_CFG_JAZ, "Iomega Jaz");
         }
 #endif
         strcpy(tmp, "HD0");
@@ -1320,6 +1453,10 @@ static void scsiDiskSetConfig(int target_idx)
         strcpy(tmp, "ZP0");
         tmp[2] = scsiEncodeID(target_idx);
         scsiDiskCheckDir(tmp, target_idx, &img, S2S_CFG_ZIP100, "Iomega Zip 100");
+
+        strcpy(tmp, "JZ0");
+        tmp[2] = scsiEncodeID(target_idx);
+        scsiDiskCheckDir(tmp, target_idx, &img, S2S_CFG_JAZ, "Iomega Jaz");
 
     }
 
@@ -1472,6 +1609,8 @@ void doPerformEject(image_config_t &img)
             blinkStatus(cfg->ejectBlinkTimes, cfg->ejectBlinkPeriod);
             dbgmsg("------ Device open tray on ID ", (int)target);
             img.ejected = true;
+            jazProt(img).unlocked = false; // a lifted protection is valid until eject only
+            jazProt(img).readSession = false;
             if (cfg->manualMediaLoad)
             {
                 scsiDiskManualMediaLoadRemoveMedium(img);
@@ -2038,6 +2177,7 @@ static void diskEjectAction(uint8_t buttonId)
                 cdromPerformEject(img);
             }
             else if (img.deviceType == S2S_CFG_ZIP100 
+                    || S2S_CFG_IS_JAZ(img.deviceType)
                     || img.deviceType == S2S_CFG_REMOVABLE 
                     || img.deviceType == S2S_CFG_FLOPPY_14MB 
                     || img.deviceType == S2S_CFG_MO
@@ -2735,6 +2875,344 @@ static void doReadCapacity16()
         }
 }
 
+// Serial numbers of Iomega Jaz disks: 18 digits. Serial number and protection state are
+// metadata of the image, they are never written into the data area of the image, because
+// the host can see and use all of it. A Jaz image in the fixed VHD format (name ends in
+// ".vhd") keeps them in the reserved area of its VHD footer, which is hidden from the host.
+// All other images have a serial number derived from the file name and keep the
+// protection in RAM only (lost at power off).
+#define JAZ_META_OFFSET 256 // inside the reserved area (bytes 85..511) of the VHD footer
+#define JAZ_META_MAGIC "ZuluJaz1"
+#define JAZ_META_MAGIC_LEN 8
+#define JAZ_META_SERIAL 8 // 18 bytes
+#define JAZ_META_STATE 26
+#define JAZ_META_PWLEN 27
+#define JAZ_META_PW 28 // up to 32 bytes, plain text
+
+struct jaz_meta_t
+{
+    bool hasBlock; // the footer has a metadata block
+    char serial[19];
+    uint8_t state;
+    uint8_t passwordLen;
+    uint8_t password[32];
+};
+
+static uint8_t g_jazFooter[VHD_FOOTER_SIZE]; // static, the stack is small here
+
+static bool jazIsVhdName(const char *name)
+{
+    size_t len = strlen(name);
+    return len >= 4 && strcasecmp(name + len - 4, ".vhd") == 0;
+}
+
+static bool jazSerialValid(const char *s)
+{
+    for (int i = 0; i < 18; i++)
+    {
+        if (s[i] < '0' || s[i] > '9') return false;
+    }
+    return true;
+}
+
+static void jazSerialGenerate(const char *imgname, uint64_t imgsize, bool unique, char serial[19])
+{
+    // Mix the name and size of the image. A new serial also mixes the time and
+    // the identity of the SD card, so that equally named images differ.
+    uint32_t h0 = 0x811C9DC5U;
+    uint32_t h1 = 0x9E3779B9U;
+    uint32_t seed[6] = {(uint32_t)imgsize, (uint32_t)(imgsize >> 32), 0, 0, 0, 0};
+    if (unique)
+    {
+        cid_t sd_cid;
+        seed[2] = millis();
+        seed[3] = micros();
+        if (SD.card()->readCID(&sd_cid))
+        {
+            seed[4] = sd_cid.psn();
+            seed[5] = ((uint32_t)sd_cid.mdtYear() << 8) | sd_cid.mdtMonth();
+        }
+    }
+    for (const char *p = imgname; *p; p++)
+    {
+        h0 = (h0 ^ (uint8_t)*p) * 0x01000193U;
+        h1 = (h1 ^ (uint8_t)*p) * 0x85EBCA6BU;
+    }
+    for (int i = 0; i < 6; i++)
+    {
+        h0 = (h0 ^ seed[i]) * 0x01000193U;
+        h0 ^= h0 >> 15;
+        h1 = (h1 ^ seed[i]) * 0x85EBCA6BU;
+        h1 ^= h1 >> 13;
+    }
+
+    // "000" and 15 decimal digits
+    uint64_t value = (((uint64_t)h0 << 32) | h1) % 1000000000000000ULL;
+    serial[0] = serial[1] = serial[2] = '0';
+    for (int i = 17; i >= 3; i--)
+    {
+        serial[i] = '0' + (value % 10);
+        value /= 10;
+    }
+    serial[18] = '\0';
+}
+
+static bool jazMetaFromFooter(const uint8_t *footer, jaz_meta_t &m)
+{
+    const uint8_t *b = footer + JAZ_META_OFFSET;
+    memset(&m, 0, sizeof(m));
+    if (memcmp(b, JAZ_META_MAGIC, JAZ_META_MAGIC_LEN) != 0) return false;
+    if (!jazSerialValid((const char*)b + JAZ_META_SERIAL)) return false;
+    memcpy(m.serial, b + JAZ_META_SERIAL, 18);
+    m.hasBlock = true;
+    uint8_t state = b[JAZ_META_STATE];
+    uint8_t len = b[JAZ_META_PWLEN];
+    if ((state == 2 || state == 3 || state == 5) && len <= sizeof(m.password) &&
+        (state == 2 || len > 0))
+    {
+        m.state = state;
+        m.passwordLen = len;
+        memcpy(m.password, b + JAZ_META_PW, len);
+    }
+    return true;
+}
+
+// Reads the VHD footer of a fixed VHD image. The footer is the last 512 bytes of the file.
+static bool jazFooterRead(FsFile &f, uint8_t *footer)
+{
+    uint64_t size = f.fileSize();
+    if (size < VHD_FOOTER_SIZE) return false;
+    if (!f.seekSet(size - VHD_FOOTER_SIZE) || f.read(footer, VHD_FOOTER_SIZE) != VHD_FOOTER_SIZE) return false;
+    if (memcmp(footer, "conectix", 8) != 0) return false;
+    uint32_t stored = ((uint32_t)footer[64] << 24) | (footer[65] << 16) | (footer[66] << 8) | footer[67];
+    uint8_t copy[4] = {footer[64], footer[65], footer[66], footer[67]};
+    memset(footer + 64, 0, 4);
+    uint32_t sum = vhd_compute_checksum(footer, VHD_FOOTER_SIZE);
+    memcpy(footer + 64, copy, 4);
+    return sum == stored;
+}
+
+// Returns true if the image is a fixed VHD with a valid footer. m.hasBlock tells whether
+// the footer has metadata.
+static bool jazMetaRead(const char *imgname, jaz_meta_t &m)
+{
+    memset(&m, 0, sizeof(m));
+    if (!jazIsVhdName(imgname)) return false;
+    FsFile f = SD.open(imgname, O_RDONLY);
+    if (!f.isOpen()) return false;
+    bool ok = jazFooterRead(f, g_jazFooter);
+    f.close();
+    if (ok) jazMetaFromFooter(g_jazFooter, m);
+    return ok;
+}
+
+static bool jazMetaWrite(const char *imgname, const jaz_meta_t &m)
+{
+    if (!jazIsVhdName(imgname)) return false;
+    FsFile f = SD.open(imgname, O_RDWR);
+    if (!f.isOpen()) return false;
+    bool ok = jazFooterRead(f, g_jazFooter);
+    if (ok)
+    {
+        uint8_t *b = g_jazFooter + JAZ_META_OFFSET;
+        memset(b, 0, 2 + JAZ_META_PW + sizeof(m.password));
+        memcpy(b, JAZ_META_MAGIC, JAZ_META_MAGIC_LEN);
+        memcpy(b + JAZ_META_SERIAL, m.serial, 18);
+        b[JAZ_META_STATE] = m.state;
+        b[JAZ_META_PWLEN] = m.passwordLen;
+        memcpy(b + JAZ_META_PW, m.password, m.passwordLen);
+        memset(g_jazFooter + 64, 0, 4);
+        uint32_t sum = vhd_compute_checksum(g_jazFooter, VHD_FOOTER_SIZE);
+        g_jazFooter[64] = sum >> 24; g_jazFooter[65] = sum >> 16;
+        g_jazFooter[66] = sum >> 8;  g_jazFooter[67] = sum;
+        uint64_t size = f.fileSize();
+        ok = f.seekSet(size - VHD_FOOTER_SIZE) &&
+             f.write(g_jazFooter, VHD_FOOTER_SIZE) == VHD_FOOTER_SIZE;
+        if (ok) f.sync();
+    }
+    f.close();
+    return ok;
+}
+
+void scsiDiskJazLoadSerial(image_config_t &img, const char *imgname)
+{
+    uint64_t size = img.file.size();
+    jaz_meta_t m;
+    if (jazMetaRead(imgname, m))
+    {
+        if (m.hasBlock)
+        {
+            memcpy(img.jazSerial, m.serial, 19);
+            return;
+        }
+        // A VHD without metadata: give it a serial of its own
+        jazSerialGenerate(imgname, size, true, m.serial);
+        if (img.file.isWritable() && jazMetaWrite(imgname, m))
+        {
+            memcpy(img.jazSerial, m.serial, 19);
+            logmsg("---- Wrote new serial number ", img.jazSerial, " of Jaz disk into the VHD footer of '", imgname, "'");
+            return;
+        }
+    }
+
+    // Not a VHD image, or it cannot be written: use a stable value derived from the name
+    jazSerialGenerate(imgname, size, false, img.jazSerial);
+    if (jazIsVhdName(imgname))
+        logmsg("---- Could not save the serial number in '", imgname, "', using ", img.jazSerial, " derived from the name");
+}
+
+static bool jazProtectionLoad(image_config_t &img, const char *filename)
+{
+    jaz_protection_t &p = jazProt(img);
+    if (strncmp(p.imageName, filename, sizeof(p.imageName)) == 0)
+    {
+        return p.persistent; // same image as before, the state in RAM is current
+    }
+    memset(&p, 0, sizeof(p));
+    strncpy(p.imageName, filename, sizeof(p.imageName) - 1);
+
+    jaz_meta_t m;
+    if (jazMetaRead(filename, m))
+    {
+        p.persistent = true;
+        if (m.state != 0)
+        {
+            p.state = m.state;
+            p.passwordLen = m.passwordLen;
+            memcpy(p.password, m.password, m.passwordLen);
+            logmsg("---- Jaz protection state ", (int)m.state, " restored from the VHD footer");
+        }
+    }
+    return p.persistent;
+}
+
+static void jazProtectionSave(image_config_t &img)
+{
+    jaz_protection_t &p = jazProt(img);
+    if (!p.persistent || !img.file.isWritable()) return;
+    jaz_meta_t m;
+    if (!jazMetaRead(p.imageName, m)) return;
+    memcpy(m.serial, img.jazSerial, 19);
+    m.state = p.state;
+    m.passwordLen = p.passwordLen;
+    memcpy(m.password, p.password, p.passwordLen);
+    if (!jazMetaWrite(p.imageName, m))
+    {
+        logmsg("---- Could not save the Jaz protection state in the VHD footer");
+    }
+}
+
+// Called after an image was created: a Jaz disk in the VHD format gets its own serial
+// number in the footer, other images get the serial derived from the name.
+bool scsiDiskJazCreateSerial(const char *imgname, char serial[19])
+{
+    FsFile file = SD.open(imgname, O_RDONLY);
+    if (!file.isOpen()) return false;
+    uint64_t size = file.fileSize();
+    file.close();
+
+    if (!jazIsVhdName(imgname))
+    {
+        jazSerialGenerate(imgname, size, false, serial);
+        return true;
+    }
+    jaz_meta_t m;
+    memset(&m, 0, sizeof(m));
+    jazSerialGenerate(imgname, size, true, m.serial);
+    memcpy(serial, m.serial, 19);
+    return jazMetaWrite(imgname, m);
+}
+
+extern "C"
+const char *scsiDiskJazSerial()
+{
+    return ((image_config_t*)scsiDev.target->cfg)->jazSerial;
+}
+
+extern "C"
+int scsiDiskJazFormatLife()
+{
+    return ((image_config_t*)scsiDev.target->cfg)->jazFormatLife;
+}
+
+extern "C"
+int scsiDiskJazDiskLife()
+{
+    return ((image_config_t*)scsiDev.target->cfg)->jazDiskLife;
+}
+
+// Iomega Jaz protection: write protection is enforced for the states 2, 3 and 5.
+// Read protection (state 5) is enforced in scsiDiskStartRead().
+static bool jazWriteProtected(const image_config_t &img)
+{
+    return S2S_CFG_IS_JAZ(img.deviceType) && jazProt(img).state != 0 && !jazProt(img).unlocked;
+}
+
+extern "C"
+int scsiDiskJazProtectionState()
+{
+    image_config_t &img = *(image_config_t*)scsiDev.target->cfg;
+    jaz_protection_t &p = jazProt(img);
+    // 8 is added while the protection is lifted until eject (10, 11, 13). A
+    // real Jaz 2GB also accepts the lift command without protection and then
+    // reports 8 (measured).
+    return p.state + (p.unlocked ? 8 : 0);
+}
+
+// Handles the Jaz command 0C (set protection). target is the requested state
+// from CDB byte 1: 0 remove, 2/3/5 protect, 8 lift until eject.
+// Returns 0 on success, 1 for a wrong password, 2 for an invalid request.
+extern "C"
+int scsiDiskJazSetProtection(uint8_t target, const uint8_t *password, int len)
+{
+    image_config_t &img = *(image_config_t*)scsiDev.target->cfg;
+    jaz_protection_t &p = jazProt(img);
+    if (len > (int)sizeof(p.password)) return 2;
+
+    bool hasPassword = (p.state == 3 || p.state == 5);
+    bool authorized = !hasPassword || p.unlocked ||
+        (len == p.passwordLen && memcmp(password, p.password, len) == 0);
+
+    dbgmsg("------ Jaz protection ", (int)p.state, " -> ", (int)target,
+           ", password length ", len, authorized ? ", allowed" : ", WRONG PASSWORD");
+    if (!authorized) return 1;
+
+    int result = 2;
+    switch (target)
+    {
+    case 0:
+    case 2:
+        p.state = target;
+        p.unlocked = false;
+        p.readSession = false;
+        p.passwordLen = 0;
+        result = 0;
+        break;
+    case 3:
+    case 5:
+        if (len == 0) return 2;
+        p.state = target;
+        p.unlocked = false;
+        p.readSession = (target == 5);
+        p.passwordLen = len;
+        memcpy(p.password, password, len);
+        result = 0;
+        break;
+    case 8:
+        p.unlocked = true;
+        return 0;
+    }
+    if (result == 0) jazProtectionSave(img);
+    return result;
+}
+
+extern "C"
+int scsiDiskIsMediumPresent()
+{
+    image_config_t &img = *(image_config_t*)scsiDev.target->cfg;
+    return !img.ejected && img.file.isOpen();
+}
+
 /*************************/
 /* TestUnitReady command */
 /*************************/
@@ -3014,7 +3492,8 @@ void scsiDiskStartWrite(uint32_t lba, uint32_t blocks)
     if (unlikely(blockDev.state & DISK_WP) ||
         unlikely(scsiDev.target->cfg->deviceType == S2S_CFG_OPTICAL) ||
         unlikely(!img.file.isWritable()) ||
-        unlikely(img.ejectFixedDiskWriteBlocked))
+        unlikely(img.ejectFixedDiskWriteBlocked) ||
+        unlikely(jazWriteProtected(img)))
     {
         logmsg("WARNING: Host attempted write to read-only drive ID ", (int)(img.scsiId & S2S_CFG_TARGET_ID_BITS));
         scsiDev.status = CHECK_CONDITION;
@@ -3148,7 +3627,8 @@ static void scsiDiskStartWriteAndVerify(uint32_t lba, uint32_t blocks)
     if (unlikely(blockDev.state & DISK_WP) ||
         unlikely(scsiDev.target->cfg->deviceType == S2S_CFG_OPTICAL) ||
         unlikely(!img.file.isWritable()) ||
-        unlikely(img.ejectFixedDiskWriteBlocked))
+        unlikely(img.ejectFixedDiskWriteBlocked) ||
+        unlikely(jazWriteProtected(img)))
     {
         logmsg("WARNING: Host attempted WRITE AND VERIFY to read-only drive ID ", (int)(img.scsiId & S2S_CFG_TARGET_ID_BITS));
         scsiDev.status = CHECK_CONDITION;
@@ -3899,6 +4379,23 @@ void diskDataOut()
 
 void scsiDiskStartRead(uint32_t lba, uint32_t blocks)
 {
+    {
+        // Iomega Jaz with read/write protection: no reading until the password was
+        // given. Right after setting the protection the mounted volume stays
+        // readable until the next eject. Sense data measured on a real Jaz 1GB:
+        // DATA PROTECT, ASC 0x30 ASCQ 0x80 (vendor specific).
+        image_config_t &jazImg = *(image_config_t*)scsiDev.target->cfg;
+        if (unlikely(S2S_CFG_IS_JAZ(jazImg.deviceType) && jazProt(jazImg).state == 5 &&
+                     !jazProt(jazImg).unlocked && !jazProt(jazImg).readSession))
+        {
+            dbgmsg("------ Jaz read refused, the cartridge is read/write protected");
+            scsiDev.status = CHECK_CONDITION;
+            scsiDev.target->sense.code = DATA_PROTECT;
+            scsiDev.target->sense.asc = 0x3080;
+            scsiDev.phase = STATUS;
+            return;
+        }
+    }
     // IOTrace Layer A: see the matching comment in scsiDiskStartWrite().
     iotrace_cdb(scsiDev.target->targetId & S2S_CFG_TARGET_ID_BITS, scsiDev.cdb[0], (uint16_t)blocks, lba);
 
@@ -5066,7 +5563,7 @@ int scsiDiskCommand()
 
         scsiDev.phase = DATA_IN;
     }
-    else if (!img.file.isWritable() || img.ejectFixedDiskWriteBlocked)
+    else if (!img.file.isWritable() || img.ejectFixedDiskWriteBlocked || jazWriteProtected(img))
     {
         // Special handling for ROM drive to make SCSI2SD code report it as read-only
         blockDev.state |= DISK_WP;
@@ -5398,6 +5895,7 @@ static void loadImageToggleEject(uint8_t id, const char* next_filename)
         cdromLoadImage(img, next_filename);
     }
     else if (img.deviceType == S2S_CFG_ZIP100 
+            || S2S_CFG_IS_JAZ(img.deviceType)
             || img.deviceType == S2S_CFG_REMOVABLE 
             || img.deviceType == S2S_CFG_FLOPPY_14MB 
             || img.deviceType == S2S_CFG_MO

@@ -202,6 +202,9 @@ const char* typeToShortString(S2S_CFG_TYPE type)
         case S2S_CFG_ZIP100:
             return "ZP";
 
+        case S2S_CFG_JAZ:
+            return "JZ";
+
         case S2S_CFG_REMOVABLE:
             return "RE";
 
@@ -418,6 +421,7 @@ static bool isTypeRemovable(S2S_CFG_TYPE type)
   case S2S_CFG_MO:
   case S2S_CFG_FLOPPY_14MB:
   case S2S_CFG_ZIP100:
+  case S2S_CFG_JAZ:
   case S2S_CFG_REMOVABLE:
   case S2S_CFG_SEQUENTIAL:
     return true;
