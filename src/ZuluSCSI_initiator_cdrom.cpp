@@ -52,6 +52,7 @@
 #include <ZuluSCSI_platform.h>
 #include <minIni.h>
 #include "SdFat.h"
+#include "ui.h"
 
 #include <scsi2sd.h>
 extern "C" {
@@ -158,6 +159,7 @@ static struct {
     uint64_t bad_run_filepos;
 
     uint32_t bad_sectors;
+    uint32_t bad_sectors_shown; // Counted as errors on the display
     uint32_t skipped_sectors;
     uint32_t start_time;
 } g_cd;
@@ -246,7 +248,11 @@ static void cdRestoreBlockMode()
     }
 }
 
-// Read sectors with the given method. Returns SCSI status, 0 on success.
+// Returned by cdReadSectors() when the drive reports NOT READY
+#define CD_STATUS_NOT_READY (-2)
+
+// Read sectors with the given method. Returns SCSI status, 0 on success,
+// or CD_STATUS_NOT_READY.
 static int cdReadSectors(cd_read_method_t method, bool audio, uint32_t lba, uint32_t count, uint8_t *buf)
 {
     uint8_t command[12] = {0};
@@ -319,6 +325,10 @@ static int cdReadSectors(cd_read_method_t method, bool audio, uint32_t lba, uint
         }
         dbgmsg("-- CD read at LBA ", (int)lba, " with ", cdMethodName(method), " failed, sense key ",
                sense_key, " asc ", asc, " ascq ", ascq);
+        if (sense_key == NOT_READY)
+        {
+            return CD_STATUS_NOT_READY;
+        }
         if (sense_key != UNIT_ATTENTION)
         {
             break;
@@ -742,6 +752,7 @@ bool scsiInitiatorCDBegin(FsFile *file, const char *bin_filename, uint8_t max_re
     g_cd.stored_frames = 0;
     g_cd.sectors_done = 0;
     g_cd.bad_sectors = 0;
+    g_cd.bad_sectors_shown = 0;
     g_cd.skipped_sectors = 0;
     g_cd.start_time = millis();
     return true;
@@ -818,7 +829,7 @@ static bool cdCheckUnreadableTail(cd_track_t &t, cd_read_method_t method)
     return true;
 }
 
-initiator_cd_step_t scsiInitiatorCDStep(uint32_t *sectors_done, uint32_t *sectors_in_batch)
+static initiator_cd_step_t cdStep(uint32_t *sectors_done, uint32_t *sectors_in_batch)
 {
     *sectors_in_batch = 0;
     *sectors_done = g_cd.sectors_done;
@@ -900,6 +911,16 @@ initiator_cd_step_t scsiInitiatorCDStep(uint32_t *sectors_done, uint32_t *sector
         return INITIATOR_CD_FAILED;
     }
 
+    // NOT READY is what a read gets after the disc has been ejected. No sector
+    // can be read then, so stop here and do not fill the rest of the disc with
+    // zeros. TEST UNIT READY tells this apart from a drive that has the disc
+    // and reports NOT READY for one sector that it cannot read.
+    if (status == CD_STATUS_NOT_READY && !scsiTestUnitReady(g_cd.target_id))
+    {
+        logmsg("-- CD drive is not ready, the disc was ejected or the drive has stopped");
+        return INITIATOR_CD_FAILED;
+    }
+
     // Retry, unless already in a run of unreadable sectors
     if (g_cd.bad_run_len == 0 && g_cd.retrycount < g_cd.max_retry)
     {
@@ -911,6 +932,7 @@ initiator_cd_step_t scsiInitiatorCDStep(uint32_t *sectors_done, uint32_t *sector
             logmsg("Multiple failures, retrying sector-by-sector");
             g_cd.failposition = g_cd.lba + count;
         }
+        UIInitiatorRetry(g_cd.target_id);
         return INITIATOR_CD_CONTINUE;
     }
 
@@ -954,6 +976,27 @@ initiator_cd_step_t scsiInitiatorCDStep(uint32_t *sectors_done, uint32_t *sector
 
     *sectors_done = g_cd.sectors_done;
     return INITIATOR_CD_CONTINUE;
+}
+
+initiator_cd_step_t scsiInitiatorCDStep(uint32_t *sectors_done, uint32_t *sectors_in_batch)
+{
+    initiator_cd_step_t result = cdStep(sectors_done, sectors_in_batch);
+
+    // Count the sectors that were filled with zeros as errors on the display.
+    // The sectors of a run that cdCheckUnreadableTail() has not looked at yet
+    // are held back, because they are not errors if the run is a gap.
+    uint32_t undecided = 0;
+    if (result == INITIATOR_CD_CONTINUE && g_cd.bad_run_len < CD_BAD_RUN_GAP_CHECK)
+    {
+        undecided = g_cd.bad_run_len;
+    }
+    while (g_cd.bad_sectors_shown + undecided < g_cd.bad_sectors)
+    {
+        UIInitiatorSkippedSector(g_cd.target_id);
+        g_cd.bad_sectors_shown++;
+    }
+
+    return result;
 }
 
 /*************************************

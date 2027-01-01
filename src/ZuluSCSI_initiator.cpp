@@ -1336,10 +1336,12 @@ void scsiInitiatorMainLoop()
         // Copy CD tracks to .bin file
         uint32_t time_start = millis();
         uint32_t sectors_in_batch = 0;
+        uint32_t sectors_before = g_initiator_state.sectors_done;
         initiator_cd_step_t result = scsiInitiatorCDStep(&g_initiator_state.sectors_done, &sectors_in_batch);
         scsiInitiatorUpdateLed();
 
-        if (sectors_in_batch > 0)
+        // Sectors skipped as unreadable move the progress too, with no sectors in the batch
+        if (g_initiator_state.sectors_done != sectors_before)
         {
             UIInitiatorProgress(g_initiator_state.target_id, millis() - time_start,
                                 g_initiator_state.sectors_done, sectors_in_batch);
