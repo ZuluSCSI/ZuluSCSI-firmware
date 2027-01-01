@@ -677,8 +677,8 @@ bool createImageFile(char *imgname, uint64_t size)
 //   case-insensitive, with 1024 as the base. If no unit, assume MB.
 // - If target filename does not have extension (just .txt), use ".bin"
 // - Images with the prefix JZ (Iomega Jaz) always get
-//   the size of a Jaz disk (1GB for a requested size up to 1536 MB, else 2GB), and a serial number that is unique to the image,
-//   stored in its last sector
+//   the size of a Jaz disk (1GB for a requested size up to 1536 MB, else 2GB), are always created as fixed
+//   ".vhd" images, and get a serial number of their own in the VHD footer (never in the data of the disk)
 bool createImage(const char *cmd_filename, char imgname[MAX_FILE_PATH + 1])
 {
   uint64_t size;
@@ -700,6 +700,23 @@ bool createImage(const char *cmd_filename, char imgname[MAX_FILE_PATH + 1])
     size = jaz_size;
   }
 
+  if (is_jaz)
+  {
+    // Jaz images are always created in the fixed VHD format, the serial number and the
+    // protection are kept in its footer and not in the data of the disk
+    int len = strlen(imgname);
+    if (!(len >= 4 && strncasecmp(imgname + len - 4, ".vhd", 4) == 0))
+    {
+      char *dot = strrchr(imgname, '.');
+      int base = dot ? (int)(dot - imgname) : len;
+      if (base + 4 <= MAX_FILE_PATH)
+      {
+        strcpy(imgname + base, ".vhd");
+        logmsg("---- Jaz images are created in the VHD format, using the name '", imgname, "'");
+      }
+    }
+  }
+
   // Create the actual image file
   if (!createImageFile(imgname, size))
   {
@@ -708,7 +725,7 @@ bool createImage(const char *cmd_filename, char imgname[MAX_FILE_PATH + 1])
 
   if (is_jaz)
   {
-    // Every Jaz disk has its own serial number, stored in the last sector of the image
+    // A Jaz disk in the VHD format gets its own serial number in the footer
     char serial[19];
     if (scsiDiskJazCreateSerial(imgname, serial))
     {

@@ -42,6 +42,7 @@
 #include "ZuluSCSI_partition_table.h"
 #include "ImageBackingStore.h"
 #include "ROMDrive.h"
+#include "vhd_support.h"
 #include <new> // For placement new
 #include "QuirksCheck.h"
 #include <minIni.h>
@@ -298,7 +299,7 @@ struct jaz_protection_t
     char imageName[MAX_FILE_PATH + 1]; // the protection belongs to this image
     uint8_t state;
     bool unlocked; // protection lifted until the next eject
-    bool persistent; // saved in the image
+    bool persistent; // can be saved in the VHD footer
     bool readSession; // state 5 just set: the mounted volume stays readable until eject
     uint8_t passwordLen;
     uint8_t password[32];
@@ -319,11 +320,10 @@ int scsiDiskJazModelFor(int scsiId)
     return model == 0 ? 2 : model; // the 2GB drive reads both disk sizes
 }
 
-// The protection is saved in the serial number sector (the last sector of the image)
-// after the serial: byte 34 = state, 35 = password length, 36..67 = password. An
-// image without such a sector keeps the protection in RAM only. The password is stored
-// as plain text.
-#define JAZ_PROT_OFFSET 34
+// The protection of an image in the fixed VHD format is saved in the metadata block of
+// its VHD footer (state, password length, password as plain text). Other images keep the
+// protection in RAM only.
+static bool jazIsVhdName(const char *name);
 static bool jazProtectionLoad(image_config_t &img, const char *filename);
 static void jazProtectionSave(image_config_t &img);
 
@@ -991,6 +991,36 @@ bool scsiDiskOpenHDDImage(int target_idx, const char *filename, int scsi_lun, in
             // then kept until the next reboot.
             char jazSection[SCSI_INI_SECTION_SIZE];
             scsiGetIniSection(target_idx, jazSection, sizeof(jazSection));
+            // An image that cannot be used by this drive is ignored and the next image
+            // of the folder is loaded. Returns the status of loading the next image.
+            auto jazIgnoreImage = [&]() -> bool
+            {
+                static int jazSkipDepth = 0;
+                static char jazSkipFirst[MAX_FILE_PATH]; // first ignored image, to stop after a full round
+                img.file.getFilename(img.current_image, sizeof(img.current_image));
+                img.file.close();
+                if (jazSkipDepth == 0) strncpy(jazSkipFirst, img.current_image, sizeof(jazSkipFirst));
+                char jazNext[MAX_FILE_PATH];
+                if (jazSkipDepth < 32 && scsiDiskGetNextImageName(img, jazNext, sizeof(jazNext)) &&
+                    strcmp(jazNext, img.current_image) != 0 && strcmp(jazNext, jazSkipFirst) != 0)
+                {
+                    jazSkipDepth++;
+                    bool jazStatus = scsiDiskOpenHDDImage(target_idx, jazNext, scsi_lun, blocksize, type, use_prefix);
+                    jazSkipDepth--;
+                    return jazStatus;
+                }
+                logmsg("---- No other usable Jaz image found on SCSI ID ", target_idx);
+                return false;
+            };
+
+            // Jaz images must be fixed VHD images (.vhd): the serial number and the
+            // protection are kept in the footer, and nothing is written into the disk.
+            if (!jazIsVhdName(filename))
+            {
+                logmsg("---- WARNING: ignoring Jaz image '", filename, "', it is not a fixed VHD image (.vhd)");
+                return jazIgnoreImage();
+            }
+
             uint8_t &jazModel = g_jazModel[target_idx & S2S_CFG_TARGET_ID_BITS];
             if (jazModel == 0)
             {
@@ -1019,23 +1049,8 @@ bool scsiDiskOpenHDDImage(int target_idx, const char *filename, int scsi_lun, in
             {
                 // A 2GB cartridge has other outer dimensions and does not fit into
                 // a Jaz 1GB drive at all. Ignore the image and load the next one.
-                static int jazSkipDepth = 0;
-                static char jazSkipFirst[MAX_FILE_PATH]; // first ignored image, to stop after a full round
                 logmsg("---- Jaz 1GB drive: ignoring ", filename, ", a 2GB disk does not fit into this drive (set JazDrive = 2GB to use it)");
-                img.file.getFilename(img.current_image, sizeof(img.current_image));
-                img.file.close();
-                if (jazSkipDepth == 0) strncpy(jazSkipFirst, img.current_image, sizeof(jazSkipFirst));
-                char jazNext[MAX_FILE_PATH];
-                if (jazSkipDepth < 32 && scsiDiskGetNextImageName(img, jazNext, sizeof(jazNext)) &&
-                    strcmp(jazNext, img.current_image) != 0 && strcmp(jazNext, jazSkipFirst) != 0)
-                {
-                    jazSkipDepth++;
-                    bool jazStatus = scsiDiskOpenHDDImage(target_idx, jazNext, scsi_lun, blocksize, type, use_prefix);
-                    jazSkipDepth--;
-                    return jazStatus;
-                }
-                logmsg("---- No other image found for the Jaz 1GB drive on SCSI ID ", target_idx);
-                return false;
+                return jazIgnoreImage();
             }
 
             // Remaining life of the format and of the medium, shown by the
@@ -2860,12 +2875,36 @@ static void doReadCapacity16()
         }
 }
 
-// Serial numbers of Iomega Jaz disks: 18 digits, stored in the last sector of the image.
-// The last sector is not used by HFS and not written by the formatting done by the
-// Iomega Tools. If it is overwritten, the disk gets a new serial number when it is loaded.
-#define JAZ_SERIAL_MAGIC "ZuluSCSI-Jaz-SN1"
-#define JAZ_SERIAL_MAGIC_LEN 16
-#define JAZ_SERIAL_SECTOR_SIZE 512
+// Serial numbers of Iomega Jaz disks: 18 digits. Serial number and protection state are
+// metadata of the image, they are never written into the data area of the image, because
+// the host can see and use all of it. A Jaz image in the fixed VHD format (name ends in
+// ".vhd") keeps them in the reserved area of its VHD footer, which is hidden from the host.
+// All other images have a serial number derived from the file name and keep the
+// protection in RAM only (lost at power off).
+#define JAZ_META_OFFSET 256 // inside the reserved area (bytes 85..511) of the VHD footer
+#define JAZ_META_MAGIC "ZuluJaz1"
+#define JAZ_META_MAGIC_LEN 8
+#define JAZ_META_SERIAL 8 // 18 bytes
+#define JAZ_META_STATE 26
+#define JAZ_META_PWLEN 27
+#define JAZ_META_PW 28 // up to 32 bytes, plain text
+
+struct jaz_meta_t
+{
+    bool hasBlock; // the footer has a metadata block
+    char serial[19];
+    uint8_t state;
+    uint8_t passwordLen;
+    uint8_t password[32];
+};
+
+static uint8_t g_jazFooter[VHD_FOOTER_SIZE]; // static, the stack is small here
+
+static bool jazIsVhdName(const char *name)
+{
+    size_t len = strlen(name);
+    return len >= 4 && strcasecmp(name + len - 4, ".vhd") == 0;
+}
 
 static bool jazSerialValid(const char *s)
 {
@@ -2918,101 +2957,130 @@ static void jazSerialGenerate(const char *imgname, uint64_t imgsize, bool unique
     serial[18] = '\0';
 }
 
-static void jazSerialToSector(const char serial[19], uint8_t *sector)
+static bool jazMetaFromFooter(const uint8_t *footer, jaz_meta_t &m)
 {
-    memset(sector, 0, JAZ_SERIAL_SECTOR_SIZE);
-    memcpy(sector, JAZ_SERIAL_MAGIC, JAZ_SERIAL_MAGIC_LEN);
-    memcpy(sector + JAZ_SERIAL_MAGIC_LEN, serial, 18);
+    const uint8_t *b = footer + JAZ_META_OFFSET;
+    memset(&m, 0, sizeof(m));
+    if (memcmp(b, JAZ_META_MAGIC, JAZ_META_MAGIC_LEN) != 0) return false;
+    if (!jazSerialValid((const char*)b + JAZ_META_SERIAL)) return false;
+    memcpy(m.serial, b + JAZ_META_SERIAL, 18);
+    m.hasBlock = true;
+    uint8_t state = b[JAZ_META_STATE];
+    uint8_t len = b[JAZ_META_PWLEN];
+    if ((state == 2 || state == 3 || state == 5) && len <= sizeof(m.password) &&
+        (state == 2 || len > 0))
+    {
+        m.state = state;
+        m.passwordLen = len;
+        memcpy(m.password, b + JAZ_META_PW, len);
+    }
+    return true;
 }
 
-static bool jazSerialFromSector(const uint8_t *sector, char serial[19])
+// Reads the VHD footer of a fixed VHD image. The footer is the last 512 bytes of the file.
+static bool jazFooterRead(FsFile &f, uint8_t *footer)
 {
-    if (memcmp(sector, JAZ_SERIAL_MAGIC, JAZ_SERIAL_MAGIC_LEN) != 0) return false;
-    if (!jazSerialValid((const char*)sector + JAZ_SERIAL_MAGIC_LEN)) return false;
-    memcpy(serial, sector + JAZ_SERIAL_MAGIC_LEN, 18);
-    serial[18] = '\0';
-    return true;
+    uint64_t size = f.fileSize();
+    if (size < VHD_FOOTER_SIZE) return false;
+    if (!f.seekSet(size - VHD_FOOTER_SIZE) || f.read(footer, VHD_FOOTER_SIZE) != VHD_FOOTER_SIZE) return false;
+    if (memcmp(footer, "conectix", 8) != 0) return false;
+    uint32_t stored = ((uint32_t)footer[64] << 24) | (footer[65] << 16) | (footer[66] << 8) | footer[67];
+    uint8_t copy[4] = {footer[64], footer[65], footer[66], footer[67]};
+    memset(footer + 64, 0, 4);
+    uint32_t sum = vhd_compute_checksum(footer, VHD_FOOTER_SIZE);
+    memcpy(footer + 64, copy, 4);
+    return sum == stored;
+}
+
+// Returns true if the image is a fixed VHD with a valid footer. m.hasBlock tells whether
+// the footer has metadata.
+static bool jazMetaRead(const char *imgname, jaz_meta_t &m)
+{
+    memset(&m, 0, sizeof(m));
+    if (!jazIsVhdName(imgname)) return false;
+    FsFile f = SD.open(imgname, O_RDONLY);
+    if (!f.isOpen()) return false;
+    bool ok = jazFooterRead(f, g_jazFooter);
+    f.close();
+    if (ok) jazMetaFromFooter(g_jazFooter, m);
+    return ok;
+}
+
+static bool jazMetaWrite(const char *imgname, const jaz_meta_t &m)
+{
+    if (!jazIsVhdName(imgname)) return false;
+    FsFile f = SD.open(imgname, O_RDWR);
+    if (!f.isOpen()) return false;
+    bool ok = jazFooterRead(f, g_jazFooter);
+    if (ok)
+    {
+        uint8_t *b = g_jazFooter + JAZ_META_OFFSET;
+        memset(b, 0, 2 + JAZ_META_PW + sizeof(m.password));
+        memcpy(b, JAZ_META_MAGIC, JAZ_META_MAGIC_LEN);
+        memcpy(b + JAZ_META_SERIAL, m.serial, 18);
+        b[JAZ_META_STATE] = m.state;
+        b[JAZ_META_PWLEN] = m.passwordLen;
+        memcpy(b + JAZ_META_PW, m.password, m.passwordLen);
+        memset(g_jazFooter + 64, 0, 4);
+        uint32_t sum = vhd_compute_checksum(g_jazFooter, VHD_FOOTER_SIZE);
+        g_jazFooter[64] = sum >> 24; g_jazFooter[65] = sum >> 16;
+        g_jazFooter[66] = sum >> 8;  g_jazFooter[67] = sum;
+        uint64_t size = f.fileSize();
+        ok = f.seekSet(size - VHD_FOOTER_SIZE) &&
+             f.write(g_jazFooter, VHD_FOOTER_SIZE) == VHD_FOOTER_SIZE;
+        if (ok) f.sync();
+    }
+    f.close();
+    return ok;
 }
 
 void scsiDiskJazLoadSerial(image_config_t &img, const char *imgname)
 {
     uint64_t size = img.file.size();
-    uint8_t sector[JAZ_SERIAL_SECTOR_SIZE];
-
-    if (size >= JAZ_SERIAL_SECTOR_SIZE)
+    jaz_meta_t m;
+    if (jazMetaRead(imgname, m))
     {
-        uint64_t offset = size - JAZ_SERIAL_SECTOR_SIZE;
-        bool readOk = img.file.seek(offset) &&
-                      img.file.read(sector, sizeof(sector)) == (ssize_t)sizeof(sector);
-        if (readOk && jazSerialFromSector(sector, img.jazSerial))
+        if (m.hasBlock)
         {
+            memcpy(img.jazSerial, m.serial, 19);
             return;
         }
-
-        jazSerialGenerate(imgname, size, true, img.jazSerial);
-
-        // Only an unused (all zero) last sector is overwritten. An image dumped from a
-        // real drive may have data there.
-        bool unused = readOk;
-        for (size_t i = 0; readOk && i < sizeof(sector); i++)
+        // A VHD without metadata: give it a serial of its own
+        jazSerialGenerate(imgname, size, true, m.serial);
+        if (img.file.isWritable() && jazMetaWrite(imgname, m))
         {
-            if (sector[i] != 0) unused = false;
-        }
-
-        if (unused && img.file.isWritable())
-        {
-            jazSerialToSector(img.jazSerial, sector);
-            if (img.file.seek(offset) &&
-                img.file.write(sector, sizeof(sector)) == (ssize_t)sizeof(sector))
-            {
-                img.file.flush();
-                logmsg("---- Wrote new serial number ", img.jazSerial, " of Jaz disk into the last sector of '", imgname, "'");
-                return;
-            }
+            memcpy(img.jazSerial, m.serial, 19);
+            logmsg("---- Wrote new serial number ", img.jazSerial, " of Jaz disk into the VHD footer of '", imgname, "'");
+            return;
         }
     }
 
-    // Cannot be saved (read-only image, or the last sector is in use): use a stable value
-    // derived from the name
+    // Not a VHD image, or it cannot be written: use a stable value derived from the name
     jazSerialGenerate(imgname, size, false, img.jazSerial);
-    logmsg("---- Could not save the serial number in '", imgname, "', using ", img.jazSerial, " derived from the name");
-}
-
-static bool jazProtectionSectorOffset(image_config_t &img, uint64_t *offset)
-{
-    uint64_t size = img.file.size();
-    if (size < JAZ_SERIAL_SECTOR_SIZE) return false;
-    *offset = size - JAZ_SERIAL_SECTOR_SIZE;
-    return true;
+    if (jazIsVhdName(imgname))
+        logmsg("---- Could not save the serial number in '", imgname, "', using ", img.jazSerial, " derived from the name");
 }
 
 static bool jazProtectionLoad(image_config_t &img, const char *filename)
 {
     jaz_protection_t &p = jazProt(img);
-    if (strncmp(p.imageName, filename, sizeof(p.imageName)) == 0 && p.persistent)
+    if (strncmp(p.imageName, filename, sizeof(p.imageName)) == 0)
     {
-        return true; // same image as before, the state in RAM is current
+        return p.persistent; // same image as before, the state in RAM is current
     }
     memset(&p, 0, sizeof(p));
     strncpy(p.imageName, filename, sizeof(p.imageName) - 1);
 
-    uint64_t offset;
-    uint8_t sector[JAZ_SERIAL_SECTOR_SIZE];
-    char serial[19];
-    if (jazProtectionSectorOffset(img, &offset) &&
-        img.file.seek(offset) && img.file.read(sector, sizeof(sector)) == (ssize_t)sizeof(sector) &&
-        jazSerialFromSector(sector, serial))
+    jaz_meta_t m;
+    if (jazMetaRead(filename, m))
     {
         p.persistent = true;
-        uint8_t state = sector[JAZ_PROT_OFFSET];
-        uint8_t len = sector[JAZ_PROT_OFFSET + 1];
-        if ((state == 2 || state == 3 || state == 5) && len <= sizeof(p.password) &&
-            (state == 2 || len > 0))
+        if (m.state != 0)
         {
-            p.state = state;
-            p.passwordLen = len;
-            memcpy(p.password, &sector[JAZ_PROT_OFFSET + 2], len);
-            logmsg("---- Jaz protection state ", (int)state, " restored from the image");
+            p.state = m.state;
+            p.passwordLen = m.passwordLen;
+            memcpy(p.password, m.password, m.passwordLen);
+            logmsg("---- Jaz protection state ", (int)m.state, " restored from the VHD footer");
         }
     }
     return p.persistent;
@@ -3021,41 +3089,38 @@ static bool jazProtectionLoad(image_config_t &img, const char *filename)
 static void jazProtectionSave(image_config_t &img)
 {
     jaz_protection_t &p = jazProt(img);
-    uint64_t offset;
-    uint8_t sector[JAZ_SERIAL_SECTOR_SIZE];
-    if (!p.persistent || !img.file.isWritable() || !jazProtectionSectorOffset(img, &offset)) return;
-    if (!img.file.seek(offset) || img.file.read(sector, sizeof(sector)) != (ssize_t)sizeof(sector)) return;
-    memset(&sector[JAZ_PROT_OFFSET], 0, 2 + sizeof(p.password));
-    sector[JAZ_PROT_OFFSET] = p.state;
-    sector[JAZ_PROT_OFFSET + 1] = p.passwordLen;
-    memcpy(&sector[JAZ_PROT_OFFSET + 2], p.password, p.passwordLen);
-    if (img.file.seek(offset) && img.file.write(sector, sizeof(sector)) == (ssize_t)sizeof(sector))
+    if (!p.persistent || !img.file.isWritable()) return;
+    jaz_meta_t m;
+    if (!jazMetaRead(p.imageName, m)) return;
+    memcpy(m.serial, img.jazSerial, 19);
+    m.state = p.state;
+    m.passwordLen = p.passwordLen;
+    memcpy(m.password, p.password, p.passwordLen);
+    if (!jazMetaWrite(p.imageName, m))
     {
-        img.file.flush();
-    }
-    else
-    {
-        logmsg("---- Could not save the Jaz protection state in the image");
+        logmsg("---- Could not save the Jaz protection state in the VHD footer");
     }
 }
 
+// Called after an image was created: a Jaz disk in the VHD format gets its own serial
+// number in the footer, other images get the serial derived from the name.
 bool scsiDiskJazCreateSerial(const char *imgname, char serial[19])
 {
-    FsFile file = SD.open(imgname, O_RDWR);
+    FsFile file = SD.open(imgname, O_RDONLY);
     if (!file.isOpen()) return false;
-
     uint64_t size = file.fileSize();
-    bool ok = false;
-    if (size >= JAZ_SERIAL_SECTOR_SIZE)
-    {
-        uint8_t sector[JAZ_SERIAL_SECTOR_SIZE];
-        jazSerialGenerate(imgname, size, true, serial);
-        jazSerialToSector(serial, sector);
-        ok = file.seekSet(size - JAZ_SERIAL_SECTOR_SIZE) &&
-             file.write(sector, sizeof(sector)) == sizeof(sector);
-    }
     file.close();
-    return ok;
+
+    if (!jazIsVhdName(imgname))
+    {
+        jazSerialGenerate(imgname, size, false, serial);
+        return true;
+    }
+    jaz_meta_t m;
+    memset(&m, 0, sizeof(m));
+    jazSerialGenerate(imgname, size, true, m.serial);
+    memcpy(serial, m.serial, 19);
+    return jazMetaWrite(imgname, m);
 }
 
 extern "C"

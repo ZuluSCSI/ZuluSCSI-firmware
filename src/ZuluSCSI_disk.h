@@ -198,11 +198,12 @@ void scsiDiskManualMediaLoadRemoveMedium(image_config_t &img);
 
 void scsiDiskCloseTray(image_config_t &img);
 
-// Iomega Jaz: every disk image has its own serial number of 18 digits, stored in the
-// last sector of the image. Fills in a new serial if the image does not have one yet.
+// Iomega Jaz: serial number of 18 digits. Images in the fixed VHD format (.vhd) keep it
+// in their VHD footer, other images get a serial derived from the file name. Nothing is
+// written into the data area of an image.
 void scsiDiskJazLoadSerial(image_config_t &img, const char *imgname);
 
-// Writes a new Iomega Jaz serial number into the last sector of an image file
+// Gives a newly created Iomega Jaz image its serial number (VHD footer of a .vhd image)
 bool scsiDiskJazCreateSerial(const char *imgname, char serial[19]);
 
 bool scsiDiskOpenHDDImage(int target_idx, const char *filename, int scsi_lun, int blocksize, S2S_CFG_TYPE type = S2S_CFG_FIXED, bool use_prefix = false);
