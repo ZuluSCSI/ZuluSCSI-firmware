@@ -103,6 +103,8 @@ static struct {
     int syncPeriod;
     int syncOffsetDivider; // Autopush/autopull threshold for the write pacer state machine
     int syncOffsetPreload; // Number of items to preload in the RX fifo of scsi_sync_write
+    uint32_t syncWriteBytes; // Bytes given to DMA since the state machines were set up
+    bool syncWritePadded; // Partially filled ACK counter words have been completed, see isSyncWriteAcked()
 
     // PIO configurations
     uint32_t pio_offset_parity;
@@ -241,6 +243,7 @@ static void start_dma_write()
 
     uint8_t *src_buf = &g_scsi_dma.app_buf[g_scsi_dma.dma_bytes];
     g_scsi_dma.dma_bytes += bytes_to_send;
+    g_scsi_dma.syncWriteBytes += bytes_to_send;
 
     // Start DMA from current buffer to parity generator
     dma_channel_configure(SCSI_DMA_CH_A,
@@ -307,6 +310,8 @@ void scsi_accel_rp2040_startWrite(const uint8_t* data, uint32_t count, volatile 
     if (must_reconfig_gpio)
     {
         SCSI_ENABLE_DATA_OUT();
+        g_scsi_dma.syncWriteBytes = 0;
+        g_scsi_dma.syncWritePadded = false;
 
         if (g_scsi_dma.syncOffset == 0)
         {
@@ -397,6 +402,55 @@ bool scsi_accel_rp2040_isWriteFinished(const uint8_t* data)
     return finished;
 }
 
+// Check that a state machine is waiting for more data, i.e. that its OSR is empty.
+static bool is_sm_out_of_data(uint sm)
+{
+    // The flag is sticky, but is set again on every cycle that the state machine stays stalled.
+    uint32_t mask = 1u << (PIO_FDEBUG_TXSTALL_LSB + sm);
+    SCSI_DMA_PIO->fdebug = mask;
+    busy_wait_at_least_cycles(4);
+    return (SCSI_DMA_PIO->fdebug & mask) != 0;
+}
+
+// Check if all bytes of a synchronous write have been sent and acknowledged.
+//
+// The state machines count bytes and ACKs in units of syncOffsetDivider. If the transfer length is not
+// a multiple of it, the RX fifo level doesn't tell about the last 1 to 3 bytes. Ending the write before
+// their ACKs arrive makes the next phase take such a late ACK as the answer to its own first REQ.
+// To avoid it, complete the last unit on both sides after the last byte has been sent.
+static bool scsi_accel_rp2040_isSyncWriteAcked()
+{
+    if (!g_scsi_dma.syncWritePadded)
+    {
+        // Check from start to end of the data path that the last byte has been written to the bus
+        if (!is_sm_out_of_data(SCSI_PARITY_SM) ||
+            !pio_sm_is_rx_fifo_empty(SCSI_DMA_PIO, SCSI_PARITY_SM) ||
+            dma_channel_is_busy(SCSI_DMA_CH_C) ||
+            !pio_sm_is_tx_fifo_empty(SCSI_DMA_PIO, SCSI_DATA_SM) ||
+            !is_sm_out_of_data(SCSI_DATA_SM))
+        {
+            return false;
+        }
+
+        // Use single bits, because the pacer may be at any position in its current unit.
+        // Only the last bit for the data state machine can stall, if its RX fifo is full.
+        int divider = g_scsi_dma.syncOffsetDivider;
+        int padding = (divider - (int)(g_scsi_dma.syncWriteBytes % divider)) % divider;
+        for (int i = 0; i < padding; i++)
+        {
+            pio_sm_exec(SCSI_DMA_PIO, SCSI_SYNC_SM, pio_encode_out(pio_null, 1));
+            pio_sm_exec(SCSI_DMA_PIO, SCSI_DATA_SM,
+                pio_encode_in(pio_null, 1) | pio_encode_sideset(1, 1));
+        }
+        busy_wait_at_least_cycles(4);
+        g_scsi_dma.syncWritePadded = true;
+    }
+
+    // Check that the last dummy word has got into the RX fifo and the pacer has taken all but the preloaded ones
+    return !pio_sm_is_exec_stalled(SCSI_DMA_PIO, SCSI_DATA_SM) &&
+           pio_sm_get_rx_fifo_level(SCSI_DMA_PIO, SCSI_DATA_SM) <= g_scsi_dma.syncOffsetPreload;
+}
+
 // Once DMA has finished, check if all PIO queues have been drained
 static bool scsi_accel_rp2040_isWriteDone()
 {
@@ -411,7 +465,7 @@ static bool scsi_accel_rp2040_isWriteDone()
     if (g_scsi_dma.syncOffset > 0)
     {
         // Check if all bytes of synchronous write have been acknowledged
-        if (pio_sm_get_rx_fifo_level(SCSI_DMA_PIO, SCSI_DATA_SM) > g_scsi_dma.syncOffsetPreload)
+        if (!scsi_accel_rp2040_isSyncWriteAcked())
             return false;
     }
     else
