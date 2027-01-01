@@ -172,6 +172,11 @@ typedef struct
 	// Set to true (1) if the RST flag was set.
 	volatile int resetFlag;
 
+	// Set to true (1) together with resetFlag when the RST signal was seen
+	// on the bus. It stays 0 when the firmware resets only itself, for
+	// example after a timeout, because the initiator doesn't know of that.
+	volatile int busResetFlag;
+
 	// Set to sel register if the SEL flag was set.
 	volatile int selFlag;
 
