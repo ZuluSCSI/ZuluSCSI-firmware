@@ -976,7 +976,14 @@ static void scsiReset()
 
 	scsiDev.phase = BUS_FREE;
 	scsiDev.atnFlag = 0;
+	// The RST interrupt can come between any two of these lines. Clear
+	// busResetFlag only if it was seen, so that a later one isn't lost.
 	scsiDev.resetFlag = 0;
+	const int busReset = scsiDev.busResetFlag;
+	if (busReset)
+	{
+		scsiDev.busResetFlag = 0;
+	}
 	scsiDev.selFlag = 0;
 	scsiDev.lun = -1;
 	scsiDev.compatMode = COMPAT_UNKNOWN;
@@ -1099,13 +1106,20 @@ static void scsiReset()
 			scsiDev.targets[i].syncPeriod = g_force_sync;
 			scsiDev.targets[i].syncOffset = g_force_offset;
 		}
-		else
+		else if (busReset)
 		{
 			scsiDev.targets[i].syncOffset = 0;
 			scsiDev.targets[i].syncPeriod = 0;
 		}
 
-		scsiDev.targets[i].busWidth = 0;
+		// Transfer agreements stay in force until RST, a BUS DEVICE RESET
+		// message, a power cycle or a new negotiation.
+		// After a reset of only the firmware the initiator still uses them,
+		// and dropping them here would hang the next data phase.
+		if (busReset)
+		{
+			scsiDev.targets[i].busWidth = 0;
+		}
 	}
 	scsiDev.minSyncPeriod = 0;
 	g_scsi_disconnect_state.active = 0;

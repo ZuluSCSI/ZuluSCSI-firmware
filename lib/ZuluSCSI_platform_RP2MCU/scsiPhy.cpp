@@ -318,6 +318,7 @@ static void scsi_rst_assert_interrupt()
     if (rst1 && rst2)
     {
         dbgmsg("BUS RESET");
+        scsiDev.busResetFlag = 1;
         scsiDev.resetFlag = 1;
     }
 }
